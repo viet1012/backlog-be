@@ -26,7 +26,8 @@ import java.util.Map;
 // PDF2CAD ERROR RESPONSE
 //
 // Chỉ áp dụng cho /api/pdf2cad (Pdf2cadController), ưu tiên hơn GlobalExceptionHandler.
-// Body: { "detail": "..." } – cùng dạng lỗi của server pdf2cad để FE xử lý 1 kiểu.
+// Body: { "status": <code>, "message": "..." } – cùng dạng các API khác (Cost Monitoring, Machine Locator…);
+// lỗi do server pdf2cad trả ({"detail"}) cũng được Pdf2cadProxyService đổi sang dạng này.
 //
 // - 401 / 403 do ProductionControlAuthFilter / RequirePermInterceptor trả (AuthErrorWriter, body {status, message}),
 //   không qua handler này; nhánh 401 / 403 bên dưới chỉ còn cho ResponseStatusException nếu có.
@@ -46,7 +47,7 @@ public class Pdf2cadExceptionHandler {
 	private final Pdf2cadProxyService proxy;
 
 	@ExceptionHandler(ResponseStatusException.class)
-	public ResponseEntity<Map<String, String>> handleStatus(
+	public ResponseEntity<Map<String, Object>> handleStatus(
 			ResponseStatusException ex,
 			HttpServletRequest request,
 			HttpServletResponse response
@@ -62,7 +63,7 @@ public class Pdf2cadExceptionHandler {
 	}
 
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
-	public ResponseEntity<Map<String, String>> handleTypeMismatch(
+	public ResponseEntity<Map<String, Object>> handleTypeMismatch(
 			MethodArgumentTypeMismatchException ex,
 			HttpServletResponse response
 	) {
@@ -70,17 +71,17 @@ public class Pdf2cadExceptionHandler {
 	}
 
 	@ExceptionHandler(HttpMessageNotReadableException.class)
-	public ResponseEntity<Map<String, String>> handleNotReadable(HttpServletResponse response) {
+	public ResponseEntity<Map<String, Object>> handleNotReadable(HttpServletResponse response) {
 		return body(response, HttpStatus.BAD_REQUEST, "Invalid request body");
 	}
 
 	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-	public ResponseEntity<Map<String, String>> handleMediaType(HttpServletResponse response) {
+	public ResponseEntity<Map<String, Object>> handleMediaType(HttpServletResponse response) {
 		return body(response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported content type");
 	}
 
 	@ExceptionHandler(ResourceAccessException.class)
-	public ResponseEntity<Map<String, String>> handleUnreachable(
+	public ResponseEntity<Map<String, Object>> handleUnreachable(
 			ResourceAccessException ex,
 			HttpServletResponse response
 	) {
@@ -89,7 +90,11 @@ public class Pdf2cadExceptionHandler {
 		}
 
 		boolean timeout = hasCause(ex, java.net.http.HttpTimeoutException.class);
-		log.warn("pdf2cad: {}: {}", timeout ? "timeout" : "cannot reach server", ex.getMessage());
+		// message của ResourceAccessException hay là "...: null" -> ghi lỗi gốc (vd ConnectException = server pdf2cad chưa chạy / sai base-url)
+		Throwable root = ex;
+		while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+		log.warn("pdf2cad: {} ({}): {} - root={}: {}", timeout ? "timeout" : "cannot reach server",
+				proxy.baseUrl(), ex.getMessage(), root.getClass().getName(), root.getMessage());
 
 		return timeout
 				? body(response, HttpStatus.GATEWAY_TIMEOUT, "Server pdf2cad trả lời quá lâu, hãy thử lại")
@@ -97,22 +102,22 @@ public class Pdf2cadExceptionHandler {
 	}
 
 	@ExceptionHandler(Exception.class)
-	public ResponseEntity<Map<String, String>> handleUnexpected(Exception ex, HttpServletResponse response) {
+	public ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex, HttpServletResponse response) {
 		log.error("pdf2cad: unexpected proxy error", ex);
 		return body(response, HttpStatus.INTERNAL_SERVER_ERROR,
 				"An unexpected error occurred. Please try again or contact IT.");
 	}
 
-	private static ResponseEntity<Map<String, String>> body(
+	private static ResponseEntity<Map<String, Object>> body(
 			HttpServletResponse response,
 			HttpStatusCode status,
-			String detail
+			String message
 	) {
 		// đang stream file mà bị ngắt: header đã gửi, không ghi thêm được
 		if (response.isCommitted()) {
 			return null;
 		}
-		return ResponseEntity.status(status).body(Map.of("detail", detail));
+		return ResponseEntity.status(status).body(Pdf2cadProxyService.errorBody(status.value(), message));
 	}
 
 	private static boolean hasCause(Throwable ex, Class<? extends Throwable> type) {

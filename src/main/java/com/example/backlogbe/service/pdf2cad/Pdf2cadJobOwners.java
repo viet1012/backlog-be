@@ -32,7 +32,7 @@ public class Pdf2cadJobOwners {
 	private volatile Instant nextCleanup = Instant.now();
 
 	public Pdf2cadJobOwners(Pdf2cadProperties properties) {
-		this.ttl = Duration.ofHours(Math.max(1, properties.getJobTtlHours()));
+		this.ttl = properties.jobTtl();
 	}
 
 	public void register(String jobId, String employeeId) {

@@ -199,7 +199,7 @@ Một filter: `{ "field": "...", "operator": "...", "value": "...", "values": []
 | GET | `/api/machine-monitor/hse` | Tình trạng lỗi an toàn (HSE Patrol) theo máy | – |
 | GET / POST / DELETE | `/api/pdf2cad/**` | PDF → CAD: proxy sang server pdf2cad (xem dưới) | `Authorization: Bearer <token login>` + `@RequirePerm` `PDF2CAD` (V / C / D / X) |
 
-**PDF → CAD (`/api/pdf2cad`)** – `Pdf2cadController` → `Pdf2cadProxyService` (stream nguyên response của pdf2cad, kể cả lỗi `{"detail": "..."}`).
+**PDF → CAD (`/api/pdf2cad`)** – `Pdf2cadController` → `Pdf2cadProxyService` (stream nguyên response thành công của pdf2cad; lỗi đổi sang `{status, message}`).
 Chỉ chuyển tiếp các endpoint FE dùng: `health`, `templates`, `bot`, `jobs` (multipart), `jobs/{id}` (GET/DELETE),
 `jobs/{id}/files/{name}`, `jobs/{id}/zip`, `jobs/{id}/preview/{name}`, `jobs/{id}/pdf/{idx}/{page}.png`, `jobs/{id}/learn/{name}`
 → `<pdf2cad.base-url>/api/...`. Cấu hình `pdf2cad.*` trong `application.properties`.
@@ -214,11 +214,15 @@ Chỉ chuyển tiếp các endpoint FE dùng: `health`, `templates`, `bot`, `job
   giới hạn chung `spring.servlet.multipart.*` (20 MB) của các API khác giữ nguyên.
 - **Nhật ký**: `logs/pdf2cad/pdf2cad-audit-yyyy-MM-dd.jsonl` (`Pdf2cadAuditLogger`, 1 dòng / thao tác: MSNV, IP, action, job, kết quả).
   BE gửi `X-Forwarded-For` + `X-Employee-Id` sang pdf2cad; pdf2cad chỉ dùng 2 header này khi IP của BE nằm trong `PDF2CAD_TRUSTED_PROXIES`.
-- Lỗi: không kết nối được pdf2cad → 502, quá `pdf2cad.read-timeout-sec` → 504.
+- Lỗi: body chung `{ "status": <code>, "message": "..." }` như các API khác – kể cả lỗi do server pdf2cad trả (`{"detail"}` được đổi sang dạng này).
+  Không kết nối được pdf2cad → 502, quá `pdf2cad.read-timeout-seconds` → 504, upload quá `pdf2cad.max-upload-mb` → 413, job không có / của người khác → 404.
+- Cấu hình `pdf2cad.*` (`Pdf2cadProperties`): `base-url`, `connect-timeout-seconds`, `read-timeout-seconds`, `max-upload-mb`, `job-ttl-hours`, `audit.enabled`, `audit.dir`.
 
 ---
 
 ## 6. Auth: Production Control
+
+> Chi tiết đăng nhập, phân quyền, flow và các bảng DB liên quan: [docs/auth/README.md](docs/auth/README.md).
 
 Base path: `/api/production-control/auth`. Code: `ProductionControlAuthController` → `ProductionControlAuthService` → `ProductionControlAuthRepository`.
 

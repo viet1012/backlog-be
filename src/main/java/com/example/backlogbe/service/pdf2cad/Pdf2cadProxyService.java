@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.http.HttpClient;
-import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +29,7 @@ import java.util.Map;
 // Chuyển tiếp request sang server pdf2cad.
 //
 // - relay       : file / JSON lớn (DXF, zip, png, preview) → stream thẳng về trình duyệt, không giữ trong RAM.
+// - Lỗi pdf2cad (HTTP ≥ 400, body {"detail": ...}) → đổi sang dạng chung {status, message} của backlog-be.
 // - relayJson   : JSON nhỏ cần đọc (tạo job, bot) → đọc hết, chép về trình duyệt, trả JsonNode cho controller
 //                 (ghi chủ job, nhật ký).
 // - relayUpload : POST /jobs – stream nguyên body multipart của trình duyệt sang pdf2cad (không parse,
@@ -70,14 +71,14 @@ public class Pdf2cadProxyService {
 		// HTTP/1.1: uvicorn (pdf2cad) không hỗ trợ nâng cấp h2c
 		HttpClient http = HttpClient.newBuilder()
 				.version(HttpClient.Version.HTTP_1_1)
-				.connectTimeout(Duration.ofSeconds(properties.getConnectTimeoutSec()))
+				.connectTimeout(properties.connectTimeout())
 				.build();
 
 		JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
-		factory.setReadTimeout(Duration.ofSeconds(properties.getReadTimeoutSec()));
+		factory.setReadTimeout(properties.readTimeout());
 
 		this.client = RestClient.builder()
-				.baseUrl(properties.getBaseUrl().replaceAll("/+$", ""))
+				.baseUrl(properties.resolvedBaseUrl())
 				.requestFactory(factory)
 				.build();
 	}
@@ -94,6 +95,9 @@ public class Pdf2cadProxyService {
 			HttpServletResponse out
 	) {
 		Integer status = request(method, uriTemplate, uriVariables, caller).exchange((req, res) -> {
+			if (res.getStatusCode().isError()) {
+				return writeBuffered(res, out).status();
+			}
 			copyStatusAndHeaders(res, out);
 			try (InputStream in = res.getBody(); OutputStream os = out.getOutputStream()) {
 				StreamUtils.copy(in, os);
@@ -151,6 +155,11 @@ public class Pdf2cadProxyService {
 				.exchange((req, res) -> writeBuffered(res, out));
 	}
 
+	/** base-url đang dùng (ghi log khi không kết nối được) */
+	public String baseUrl() {
+		return properties.resolvedBaseUrl();
+	}
+
 	public String tooLargeMessage() {
 		return MSG_TOO_LARGE_PREFIX + properties.getMaxUploadMb() + " MB";
 	}
@@ -182,11 +191,6 @@ public class Pdf2cadProxyService {
 		}
 
 		int status = res.getStatusCode().value();
-		copyStatusAndHeaders(res, out);
-		out.setContentLength(bytes.length);
-		try (OutputStream os = out.getOutputStream()) {
-			os.write(bytes);
-		}
 
 		JsonNode json = null;
 		if (bytes.length > 0) {
@@ -196,7 +200,46 @@ public class Pdf2cadProxyService {
 				// không phải JSON – vẫn trả nguyên cho trình duyệt
 			}
 		}
+
+		// Lỗi của pdf2cad ({"detail": ...}) -> cùng dạng lỗi các API khác: {status, message}
+		if (res.getStatusCode().isError()) {
+			bytes = objectMapper.writeValueAsBytes(errorBody(status, upstreamMessage(json, status)));
+			out.setStatus(status);
+			out.setContentType(MediaType.APPLICATION_JSON_VALUE);
+			out.setCharacterEncoding("UTF-8");
+		} else {
+			copyStatusAndHeaders(res, out);
+		}
+
+		out.setContentLength(bytes.length);
+		try (OutputStream os = out.getOutputStream()) {
+			os.write(bytes);
+		}
+
+		// json gốc (kể cả "detail") vẫn trả cho controller để ghi nhật ký
 		return new Relayed(status, json);
+	}
+
+	/** Body lỗi chung của backlog-be: { "status": <code>, "message": "..." } */
+	public static Map<String, Object> errorBody(int status, String message) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("status", status);
+		body.put("message", message);
+		return body;
+	}
+
+	/** "detail" của FastAPI: chuỗi, hoặc mảng lỗi validate ([{ "msg": ... }]) */
+	private static String upstreamMessage(@Nullable JsonNode json, int status) {
+		JsonNode detail = json != null ? json.get("detail") : null;
+
+		if (detail != null && detail.isTextual() && !detail.asText().isBlank()) {
+			return detail.asText();
+		}
+		if (detail != null && detail.isArray() && !detail.isEmpty()) {
+			String msg = detail.get(0).path("msg").asText("");
+			if (!msg.isBlank()) return msg;
+		}
+		return "Server pdf2cad báo lỗi (" + status + ")";
 	}
 
 	private static void copyStatusAndHeaders(ClientHttpResponse res, HttpServletResponse out) throws IOException {
