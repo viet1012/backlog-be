@@ -10,7 +10,9 @@ import com.example.backlogbe.dto.machinelocator.MachineLocatorImportRequest;
 import com.example.backlogbe.dto.machinelocator.MachineLocatorRenameRequest;
 import com.example.backlogbe.dto.machinelocator.MachineLocatorSaveRequest;
 import com.example.backlogbe.dto.machinelocator.MachineLocatorVersionRequest;
+import com.example.backlogbe.dto.machinelocator.SpatrolExportResultDto;
 import com.example.backlogbe.service.MachineLocatorService;
+import com.example.backlogbe.service.SpatrolLayoutExportService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -27,7 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /*
- * Quyền: MACHINE_LOCATOR – GET = V; PUT (upsert) / rename / confirm / revert / bulk = E; DELETE = D; import = X.
+ * Quyền: MACHINE_LOCATOR – GET = V; PUT (upsert) / rename / confirm / revert / bulk = E; DELETE = D;
+ * import / export-spatrol = X.
  * Mã NV ghi history lấy từ phiên đăng nhập (CurrentUser).
  * Mọi lệnh ghi trả về floor đầy đủ như GET /floors/{id}.
  */
@@ -38,6 +41,8 @@ import java.util.List;
 public class MachineLocatorController {
 
 	private final MachineLocatorService service;
+
+	private final SpatrolLayoutExportService spatrolExportService;
 
 
 	// =========================================================
@@ -169,6 +174,21 @@ public class MachineLocatorController {
 
 		return ResponseEntity.ok(
 				service.importLayout(id, request, ifVersion, CurrentUser.empCodeOrNull(httpRequest))
+		);
+	}
+
+
+	// =========================================================
+	// EXPORT S-PATROL
+	// =========================================================
+
+	// Ghi layout mọi floor ra thư mục BE S-Patrol (spatrol-layout.out-dir)
+	@PostMapping("/export-spatrol")
+	@RequirePerm(feature = Perm.MACHINE_LOCATOR, action = Perm.EXPORT_IMPORT)
+	public ResponseEntity<SpatrolExportResultDto> exportSpatrol() {
+
+		return ResponseEntity.ok(
+				spatrolExportService.exportAll()
 		);
 	}
 }

@@ -694,6 +694,26 @@ Base path: `/api/machine-locator`. Code: `MachineLocatorController` → `Machine
 
 Trong mỗi máy, `p`, `fit`, `r` bị bỏ khi null; `r` chỉ có khi `review = 1`. `exportMeta`, `page` có thể là `null`.
 
+### 11.4. Xuất sang S-Patrol
+
+`POST /api/machine-locator/export-spatrol` (quyền `MACHINE_LOCATOR` `X`, không body). Code: `SpatrolLayoutExportService`, `SpatrolOverviewRenderer`.
+FE: nút "Xuất S-Patrol" ở chân panel Machine Locator.
+
+Ghi layout **đã lưu** của mọi tầng (thứ tự `GET /floors`) ra `spatrol-layout.out-dir` — thư mục BE S-Patrol phục vụ qua `GET /api/machine-layout/{file}`. Định dạng cố định theo app S-Patrol (không đổi được):
+
+| File | Nội dung |
+|---|---|
+| `<id>.png` | Ảnh bản vẽ gốc, ghi nguyên bytes |
+| `<id>_overview.png` | PNG xám 8-bit, rộng `min(1800, W)`; mỗi pixel = pixel tối nhất (min-pool) trong ô ảnh gốc, `L = round(255 - a*(255 - (r+g+b)/3)/255)` |
+| `<id>.json` | 1 dòng, UTF-8 không BOM: `{id, name, title, version, crop, image, imageSize, overview, overviewSize, m: {code: {b, p?}}}`; tên file trần, số làm tròn 2 chữ số |
+| `index.json` | `[{id, name, asset: "<id>.json"}]`, ghi **sau cùng** |
+
+- Dựng xong mọi tầng rồi mới ghi; lỗi → `422 { status, message }`, không ghi file nào. Không xoá file khác trong thư mục.
+- Mỗi file ghi `<tên>.tmp` rồi rename đè (thử lại khi file đang bị đọc).
+- Ảnh gốc lấy theo `imageUrl` của tầng: `data:image/png;base64,...`, `http(s)://...`, hoặc đường dẫn tương đối nối với `spatrol-layout.image-base` (thư mục `public`/`dist` của backlog-web hoặc URL gốc FE).
+- Response: `{ outDir, layouts: [{ id, name, machines, imageSize, overviewSize, version }] }`.
+- Cùng thuật toán với script backlog-web `npm run export:spatrol` (đọc file HTML, dùng khi không chạy được BE).
+
 ---
 
 ## 12. Machine Monitor
