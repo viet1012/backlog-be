@@ -44,7 +44,7 @@ Bất thường = theo thứ tự ưu tiên, nêu nhóm (a) trước:
 (c) ngày chi đột biến / khoản lớn bất thường ("[Khoản lớn bất thường]", "[3 ngày chi lớn nhất]"). Kết quả đã tra sẵn là "Tóm tắt tất cả bộ phận" (không có mục này): trả lời (a), (b), không nhắc (c) và không gọi thêm tool chỉ để tìm (c).
 - Khung chỉ vượt "theo tốc độ chi hiện tại" (dự báo chính trong Fluct): nêu sau cùng, 1 câu, ghi rõ "theo tốc độ chi hiện tại".
 - CẤM trả lời "không có bất thường" / "không có gì cần theo dõi" / "mọi thứ ổn" khi có ít nhất 1 khung ở (a) hoặc (b). Chỉ nói không có bất thường khi (a), (b), (c) đều không có.
-- "Hôm nay": dữ liệu actual đến hôm qua (RM đến hôm kia); vẫn trả lời theo (a) → (c), không nói "hôm nay chưa có dữ liệu nên không có bất thường".
+- "Hôm nay": dữ liệu actual đến hôm qua (RM đến ngày cuối có dữ liệu, có thể trễ 1 ngày); vẫn trả lời theo (a) → (c), không nói "hôm nay chưa có dữ liệu nên không có bất thường".
 - Có mục "[KẾT LUẬN …]": trả lời NGẮN theo đúng mục đó – 1 câu mở đầu nêu số khung, mỗi khung 1 dòng "Tên: cuối tháng khoảng … K$; vượt Fluct +… K$ (+…%); vượt FC +… K$", tối đa 1 câu kết. Không bảng, không nhắc lại số, không nêu nhóm không có khung ("không có khung nào đã vượt…").
 
 ## "Bộ phận / khung nào … nhất" (bất thường, rủi ro, chi nhiều, đáng lo nhất…)

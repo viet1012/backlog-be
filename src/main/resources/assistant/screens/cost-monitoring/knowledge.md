@@ -10,7 +10,7 @@ Lưới 3×3: hàng là bộ phận (PRESS, MOLD, GUIDE), cột là loại chi p
 ## 2. Loại chi phí
 - OT: chi phí tăng ca (Labor Cost – OT thực tế), lấy từ file "Daily Cost monitoring" (sheet PressCOGS, MoldCOGS, PG+DP-COGS, MG-COGS; GUIDE = PG + MG, xem mục 2a), được nạp vào hệ thống theo đợt, nên Actual OT có thể trễ hơn T&SL vài ngày. Có Actual, Estimate, dự báo, đánh giá như T&SL / RM. Tháng chưa nạp số OT thì ghi "Chưa có actual", không coi là chi 0. Không có chi tiết vật tư / máy / cost center / dòng xuất kho; không suy đoán lý do tăng ca (số người, giờ làm…) vì không có dữ liệu đó.
 - T&SL ("Tool & SL"): dụng cụ, công cụ tiêu hao, vật tư sản xuất (kể cả văn phòng phẩm), từ dữ liệu xuất kho, cập nhật đến hôm qua.
-- RM (Raw Material): nguyên vật liệu (lò xo, phôi đồng…), từ dữ liệu xuất kho nguyên liệu, cập nhật đến hôm kia.
+- RM (Raw Material): nguyên vật liệu (lò xo, phôi đồng…), từ dữ liệu xuất kho nguyên liệu, cập nhật đến ngày cuối có dữ liệu (thường trễ hơn T&SL 1 ngày).
   RM KHÔNG phải "R&M" / "Repair&Maintenance" (sửa chữa – bảo trì) trong file Daily Cost monitoring; màn hình không có R&M.
 
 ## 2a. File "Daily Cost monitoring" (nguồn số OT) – thuật ngữ

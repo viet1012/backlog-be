@@ -898,9 +898,9 @@ public class CostMonitoringRangeAnswers {
 	// TIỆN ÍCH
 	// =========================================================
 
-	// Mốc cuối dữ liệu dòng xuất: min(cuối tháng cuối khoảng, mốc actual – T&SL hôm qua, RM hôm kia)
+	// Mốc cuối dữ liệu dòng xuất: min(cuối tháng cuối khoảng, mốc actual – T&SL hôm qua, RM ngày cuối có dữ liệu)
 	private LocalDate to(MonthRange range, String cost) {
-		LocalDate cutoff = loader.today().minusDays("RM".equals(cost) ? 2 : 1);
+		LocalDate cutoff = CostMonitoringSnapshotLoader.actualCutoff(loader, cost);
 		LocalDate end = range.to().atEndOfMonth();
 		return cutoff.isBefore(end) ? cutoff : end;
 	}

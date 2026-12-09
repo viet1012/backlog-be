@@ -23,8 +23,7 @@ BEGIN
     DECLARE @Month    NVARCHAR(10) = CONVERT(NVARCHAR(7), @MonthStart, 102);   -- '2026.10'
     DECLARE @MonthEnd DATE = EOMONTH(@MonthStart);
     DECLARE @Today    DATE = CAST(GETDATE() AS DATE);
-    DECLARE @AsOf     DATE = CASE WHEN DATEADD(DAY, -1, @Today) < @MonthEnd THEN DATEADD(DAY, -1, @Today) ELSE @MonthEnd END; -- T&SL
-    DECLARE @AsOfRM   DATE = CASE WHEN DATEADD(DAY, -2, @Today) < @MonthEnd THEN DATEADD(DAY, -2, @Today) ELSE @MonthEnd END; -- RM
+    DECLARE @AsOf     DATE = CASE WHEN DATEADD(DAY, -1, @Today) < @MonthEnd THEN DATEADD(DAY, -1, @Today) ELSE @MonthEnd END; -- T&SL (RM, OT: ngày cuối có dữ liệu ≤ @AsOf, xem #DataCut)
 
     /* ---------- 1. Ngày làm việc + tỷ lệ Sales+Inven theo ngày (F2_Working_Date) ----------
        GROUP BY ngày: bảng có >1 dòng / ngày thì Base bị nhân dòng, Act_MTD (cộng dồn) cộng 1 ngày nhiều lần
@@ -107,18 +106,28 @@ BEGIN
     WHERE D IS NOT NULL
     GROUP BY Div, Chart, D;
 
-    /* OT: số nạp thủ công từ file FY26 (dbo.CostOtDaily) -> Actual chỉ tới ngày cuối CÓ DÒNG OT (≤ hôm qua),
-       không coi ngày chưa nạp là 0 (Estimate nối từ ngày có số thật). Chưa nạp gì trong tháng -> Act NULL. */
-    CREATE TABLE #OtCut (
-        Div    NVARCHAR(10) NOT NULL PRIMARY KEY,
-        Cutoff DATE NULL
+    /* OT, RM: Actual chỉ tới ngày cuối CÓ DỮ LIỆU (≤ hôm qua), không coi ngày chưa nạp là 0
+       (Estimate nối từ ngày có số thật). Chưa có gì trong tháng -> Act NULL.
+       - OT: số nạp thủ công từ file FY26 (dbo.CostOtDaily), mốc theo từng Div.
+       - RM: dữ liệu xuất kho nguyên liệu (CostRm) về trễ -> mốc = ngày cuối có dòng RM của mọi Div
+         (cùng 1 nguồn, Div không phát sinh xuất trong ngày đó vẫn tính 0 tới mốc chung). */
+    CREATE TABLE #DataCut (
+        Div    NVARCHAR(10) NOT NULL,
+        Chart  NVARCHAR(10) NOT NULL,
+        Cutoff DATE NULL,
+        PRIMARY KEY (Div, Chart)
     );
 
-    INSERT INTO #OtCut (Div, Cutoff)
-    SELECT Div, MAX(D)
+    INSERT INTO #DataCut (Div, Chart, Cutoff)
+    SELECT Div, N'OT', MAX(D)
     FROM #Act
     WHERE Chart = N'OT' AND D <= @AsOf
     GROUP BY Div;
+
+    INSERT INTO #DataCut (Div, Chart, Cutoff)
+    SELECT t.Div, N'RM', (SELECT MAX(D) FROM #Act WHERE Chart = N'RM' AND D <= @AsOf)
+    FROM #Tgt t
+    WHERE t.Chart = N'RM';
 
     /* ---------- 4. Base: 9 khung x số ngày trong tháng ---------- */
     CREATE TABLE #Base (
@@ -160,8 +169,8 @@ BEGIN
            END
     FROM #Tgt t
     CROSS JOIN CalWD k
-    CROSS APPLY (SELECT CASE WHEN t.Chart = N'RM' THEN @AsOfRM
-                             WHEN t.Chart = N'OT' THEN (SELECT oc.Cutoff FROM #OtCut oc WHERE oc.Div = t.Div)
+    CROSS APPLY (SELECT CASE WHEN t.Chart IN (N'OT', N'RM')
+                             THEN (SELECT dc.Cutoff FROM #DataCut dc WHERE dc.Div = t.Div AND dc.Chart = t.Chart)
                              ELSE @AsOf END AS Cutoff) x
     LEFT JOIN #WDay wr ON wr.D = CASE WHEN k.D >= @Today THEN DATEADD(DAY, -1, @Today) ELSE k.D END
     LEFT JOIN #Act a ON a.Div = t.Div AND a.Chart = t.Chart AND a.D = k.D

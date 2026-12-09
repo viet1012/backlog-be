@@ -1,5 +1,7 @@
 package com.example.backlogbe.assistant.screens.costmonitoring;
 
+import com.example.backlogbe.dto.costmonitoring.CostChartDto;
+import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
 import com.example.backlogbe.logging.RequestTiming;
 import com.example.backlogbe.service.CostMonitoringService;
 import lombok.extern.slf4j.Slf4j;
@@ -138,6 +140,38 @@ public class CostMonitoringSnapshotLoader {
 
 	public LocalDate today() {
 		return LocalDate.now();
+	}
+
+	// Mốc actual của khung cost (giống SP sp_CostMonitoringChart):
+	//   T&SL: hôm qua; RM: ngày cuối có Actual RM của tháng hiện tại (≤ hôm qua, dữ liệu xuất kho về trễ).
+	//   RM chưa có Actual trong tháng / lỗi load -> hôm qua (truy vấn dòng xuất tới hôm qua vẫn đúng: chưa có dòng thì không cộng).
+	// Static (gọi loader.today() / load()) để loader mock trong test vẫn ra mốc hôm qua thay vì null.
+	public static LocalDate actualCutoff(CostMonitoringSnapshotLoader loader, String cost) {
+
+		LocalDate yesterday = loader.today().minusDays(1);
+
+		if (!"RM".equals(cost)) {
+			return yesterday;
+		}
+
+		try {
+			LocalDate last = null;
+			for (CostChartDto chart : loader.load(null, null).response().charts()) {
+				if (!cost.equals(chart.chart())) {
+					continue;
+				}
+				for (CostChartPointDto point : chart.points()) {
+					if (point.actMtd() != null && point.date() != null
+							&& (last == null || point.date().isAfter(last))) {
+						last = point.date();
+					}
+				}
+			}
+			return last != null && !last.isAfter(yesterday) ? last : yesterday;
+		} catch (RuntimeException e) {
+			log.warn("Cost monitoring actualCutoff fallback cost={} error={}", cost, e.getClass().getSimpleName());
+			return yesterday;
+		}
 	}
 
 	// Tháng màn hình đang xem (dùng khi tool cần tháng mà không cần chart)

@@ -41,7 +41,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 // Đơn giá = thành tiền / số lượng của dòng xuất (USD / đơn vị, chỉ dòng Qty > 0, Amount > 0) = giá bình quân kho
 // (đầu kỳ / cuối kỳ), không phải giá mua (nghiệp vụ xác nhận 2026-11-11). Dữ liệu là xuất kho / sử dụng theo UsedDate.
 // item_price 1 mã: "tháng N là X, tăng / giảm y% so với tháng N-1 (…), tăng / giảm liên tục k tháng" + chuỗi giá 1 dòng.
-// Chỉ cost center trực tiếp của bộ phận (như get_top_items). Kỳ: đầu tháng -> mốc actual (T&SL hôm qua, RM hôm kia).
+// Chỉ cost center trực tiếp của bộ phận (như get_top_items). Kỳ: đầu tháng -> mốc actual (T&SL hôm qua, RM ngày cuối có dữ liệu).
 // =========================================================
 @Slf4j
 @Component
@@ -454,7 +454,7 @@ public class CostMonitoringItemAnswers {
 	Period period(Map<String, String> params, String cost) {
 
 		YearMonth month = loader.month(params);
-		LocalDate cutoff = loader.today().minusDays("RM".equals(cost) ? 2 : 1);
+		LocalDate cutoff = CostMonitoringSnapshotLoader.actualCutoff(loader, cost);
 		LocalDate end = month.atEndOfMonth();
 		LocalDate to = cutoff.isBefore(end) ? cutoff : end;
 		double fraction = to.isBefore(month.atDay(1)) ? 0 : (double) to.getDayOfMonth() / month.lengthOfMonth();
@@ -463,12 +463,12 @@ public class CostMonitoringItemAnswers {
 				month.minusMonths(1).atEndOfMonth(), fraction);
 	}
 
-	// Kỳ của khoảng nhiều tháng: đầu tháng đầu khoảng -> min(cuối tháng cuối khoảng, mốc actual: T&SL hôm qua, RM hôm kia).
+	// Kỳ của khoảng nhiều tháng: đầu tháng đầu khoảng -> min(cuối tháng cuối khoảng, mốc actual: T&SL hôm qua, RM ngày cuối có dữ liệu).
 	// baseFrom / baseTo giữ như period() (không dùng cho mostIssued).
 	Period spanPeriod(Map<String, String> params, String cost, MonthRange range) {
 
 		Period cur = period(params, cost);
-		LocalDate cutoff = loader.today().minusDays("RM".equals(cost) ? 2 : 1);
+		LocalDate cutoff = CostMonitoringSnapshotLoader.actualCutoff(loader, cost);
 		LocalDate end = range.to().atEndOfMonth();
 		LocalDate to = cutoff.isBefore(end) ? cutoff : end;
 

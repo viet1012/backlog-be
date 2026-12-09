@@ -755,7 +755,7 @@ BE luôn gọi bằng tên đầy đủ `[KVH].[dbo]...` / `[F2Database].[dbo]..
 - **PL_MTD**: `plTgt` × (số ngày làm việc lũy kế / tổng ngày làm việc trong tháng). Ngày làm việc lấy từ `WD_All` của `[F2Database].dbo.F2_Working_Date`. Ngày không có dòng trong bảng này được tính là ngày làm việc.
 - **Act_MTD**: lũy kế actual.
   - `OT`: chưa có nguồn actual, nên luôn `null`.
-  - `T&SL`: tính đến hôm qua. `RM`: tính đến hôm kia. Sau mốc này `actMtd = null`.
+  - `T&SL`: tính đến hôm qua. `RM`: tính đến ngày cuối có dữ liệu RM (≤ hôm qua, chung cho 3 bộ phận). Sau mốc này `actMtd = null`.
 - **Est_MTD**:
   - Từ ngày có actual cuối cùng trở về trước: `null`.
   - Sau ngày đó: `actual cuối + (PL_MTD ngày đó − PL_MTD tại ngày actual cuối)`.

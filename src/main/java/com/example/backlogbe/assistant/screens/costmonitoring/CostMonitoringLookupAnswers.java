@@ -1599,10 +1599,10 @@ public class CostMonitoringLookupAnswers {
 		return sb.toString();
 	}
 
-	// Mốc actual giống TopItemsTool: T&SL đến hôm qua, RM đến hôm kia, không quá cuối tháng
+	// Mốc actual giống TopItemsTool: T&SL đến hôm qua, RM đến ngày cuối có dữ liệu, không quá cuối tháng
 	private LocalDate itemsTo(CostMonitoringSnapshot snapshot, String cost) {
 
-		LocalDate cutoff = loader.today().minusDays("RM".equals(cost) ? 2 : 1);
+		LocalDate cutoff = CostMonitoringSnapshotLoader.actualCutoff(loader, cost);
 		LocalDate end = snapshot.month().atEndOfMonth();
 
 		return cutoff.isBefore(end) ? cutoff : end;

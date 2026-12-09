@@ -7,7 +7,7 @@ import java.util.List;
  * GET /api/cost-monitoring/detail – chi tiết 1 ô (div × chart × tháng) cho drawer.
  *
  * div: PR | MO | Guide        chart: OT | T&SL | RM   (cùng mã với /chart – CostChartDto)
- * asOfDate: ngày có actual mới nhất của ô (T&SL ~ hôm qua, RM ~ hôm kia); null = chưa có actual
+ * asOfDate: ngày có actual mới nhất của ô (T&SL ~ hôm qua, RM ~ ngày cuối có dữ liệu); null = chưa có actual
  * kpi     : số K$ làm tròn 1 chữ số; chênh lệch tính từ số đã làm tròn
  * daily   : ngày 1 -> asOfDate; Σ daily = kpi.actMtd (cùng số làm tròn)
  * transactions: dòng xuất kho trực tiếp (không gồm phân bổ F2 / HT2 / HT-G), OT luôn rỗng

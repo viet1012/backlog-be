@@ -954,7 +954,7 @@ public class ExplainVarianceTool implements AssistantTool {
 				.append(k(subRounded(CmText.r1(act), CmText.r2(direct))));
 	}
 
-	// Kỳ so sánh: ngày 1 -> ngày có Actual mới nhất của khung (T&SL ~ hôm qua, RM ~ hôm kia;
+	// Kỳ so sánh: ngày 1 -> ngày có Actual mới nhất của khung (T&SL ~ hôm qua, RM ~ ngày cuối có dữ liệu;
 	// chưa có actual thì dùng D), và cùng kỳ tháng trước. Không có ngày nào -> null.
 	private record ComparePeriod(LocalDate curFrom, LocalDate curTo, LocalDate prevFrom, LocalDate prevTo) {
 	}

@@ -30,7 +30,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 //   (model không tự cộng / tự tính %).
 // Dòng cuối: tổng K$ mọi dòng thỏa bộ lọc (gồm dòng âm) + ghi chú chưa gồm phân bổ.
 // K$ = Amount / 1000, làm tròn 2 chữ số.
-// Khoảng ngày: đầu tháng -> mốc actual (T&SL: hôm qua, RM: hôm kia), không quá cuối tháng.
+// Khoảng ngày: đầu tháng -> mốc actual (T&SL: hôm qua, RM: ngày cuối có dữ liệu), không quá cuối tháng.
 // Chỉ cost center trực tiếp của bộ phận (không gồm chi phí chung phân bổ F2/HT2/HT-G).
 // =========================================================
 @Component
@@ -79,8 +79,8 @@ public class TopItemsTool implements AssistantTool {
 		YearMonth month = loader.month(screenParams);
 		LocalDate from = month.atDay(1);
 
-		// Mốc actual giống SP: T&SL đến hôm qua, RM đến hôm kia
-		LocalDate cutoff = loader.today().minusDays("RM".equals(cost) ? 2 : 1);
+		// Mốc actual giống SP: T&SL đến hôm qua, RM đến ngày cuối có dữ liệu
+		LocalDate cutoff = CostMonitoringSnapshotLoader.actualCutoff(loader, cost);
 		LocalDate to = cutoff.isBefore(month.atEndOfMonth()) ? cutoff : month.atEndOfMonth();
 
 		String header = div + " " + cost + t(lang, "|Tháng=", "|Month=") + month;
