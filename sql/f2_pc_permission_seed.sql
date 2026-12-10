@@ -153,6 +153,9 @@ WHEN NOT MATCHED THEN INSERT (AppCode, AppName) VALUES (s.AppCode, s.AppName);
 --   COST_MONITORING  X       (import OT); xem không check
 --   PDF2CAD          V,C,D,X (xem / tạo job, bot, dạy bot / dừng job / tải DXF) – chỉ ADMIN (qua '*','*')
 --   PC, PRO, USER: BE không check -> không có RolePerm (chỉ có Assign)
+--   PC_DOCUMENT      V       (tab TÀI LIỆU – PC Training; chỉ FE check) – PC + ADMIN
+--   PERMISSION       V,E     (Setting › Admin › Quản lý quyền) – chỉ ADMIN (qua '*','*')
+--   LƯU Ý: chạy lại seed sẽ XÓA mọi quyền đã thêm qua màn Quản lý quyền.
 -- =====================================================================================
 INSERT INTO dbo.F2_ProductionControl_RolePerm (AppCode, RoleCode, Feature, Actions) VALUES
     ('PCW', 'ADMIN',     '*',               '*'),     -- toàn quyền
@@ -160,11 +163,12 @@ INSERT INTO dbo.F2_ProductionControl_RolePerm (AppCode, RoleCode, Feature, Actio
     ('PCW', 'PC',        'FAC_CONFIRM',     'V,E,X'),
     ('PCW', 'PC',        'ODBF',            'V'),
     ('PCW', 'PC',        'SHIPMENT',        'V,X'),   -- Shipment, Packing list
+    ('PCW', 'PC',        'PC_DOCUMENT',     'V'),     -- Tab TÀI LIỆU (PC Training)
     ('PCW', 'PRO',       'FAC_CONFIRM',     'V,E,X'),
     ('PCW', 'PRO',       'ODBF',            'V'),
     ('PCW', 'PRO',       'SHIPMENT',        'V,X'),
     ('PCW', 'USER',      'MACHINE_LOCATOR', 'V'),
-    ('PCW', 'USER',      'GENERAL',         'V'),     -- SPH, Asakai, PC training, Sales status, Management
+    ('PCW', 'USER',      'GENERAL',         'V'),     -- SPH, Asakai, Sales status, Management
     ('PCW', 'COST_VIEW', 'COST_MONITORING', 'V');     -- Band1-3; import/export OT chỉ ADMIN
 
 -- Assign PCW: giá trị chính xác (đã chốt theo REVIEW PCW-1..3)

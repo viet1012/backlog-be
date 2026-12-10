@@ -398,6 +398,23 @@ Hằng số trong code (đổi phải sửa Java): hết hạn 12h / tối đa 7
 
 Không cần restart BE. Hiệu lực sau ≤ 60s (hoặc khi NV login lại).
 
+**Cách khuyến nghị: màn hình** Setting › Admin › Phân quyền › **Quản lý quyền** (FE `/settings/admin?tab=auth&section=manage`),
+không cần SQL. API `/api/production-control/admin/permissions` (feature `PERMISSION`: V xem, E sửa; ADMIN có sẵn qua `*`):
+
+| Method | Path | Việc |
+|---|---|---|
+| GET | `/admin/permissions` | `{ rolePerms[], assigns[], roles[], actions[] }` (chỉ PCW) |
+| PUT | `/admin/permissions/role-perm` | `{ roleCode, feature, actions[] }` – lưu Actions; `actions: []` = xóa dòng |
+| POST | `/admin/permissions/assign` | Thêm 1 dòng Assign (`roleCode, empCode, fac, dept, section, line, grp, maxBand, validTo, note`) |
+| POST | `/admin/permissions/assign/delete` | Xóa dòng Assign (gửi lại nguyên dòng; khớp mọi cột trừ Note) |
+| GET | `/admin/permissions/employees/{empCode}` | Quyền hiệu lực của 1 NV (đọc thẳng view, không cache) |
+
+Quy tắc: luôn yêu cầu phiên Bearer + quyền kể cả khi `auth.enforce=false`; không tạo / sửa / xóa dòng `*`;
+không xóa dòng Assign ADMIN còn hiệu lực cuối cùng; gán không điều kiện chỉ cho role `USER`;
+ghi log INFO `PermAdmin: by=<MSNV> ...`; ghi xong xóa cache quyền của instance đó (instance khác ≤ 60s).
+
+SQL tay (khi không vào được màn hình):
+
 ```sql
 -- Gán role cho 1 NV
 INSERT INTO dbo.F2_ProductionControl_Assign
@@ -430,7 +447,8 @@ WHERE EmpCode = '<MSNV>' AND RevokedAt IS NULL;
 ```
 
 Lưu ý: chạy lại `sql/f2_pc_permission_seed.sql` sẽ **xóa** toàn bộ RolePerm / Assign của PCW và SPATROL rồi nạp lại –
-quyền thêm tay ngoài seed sẽ mất. Nên thêm luôn vào seed.
+quyền thêm tay ngoài seed (kể cả thêm qua màn Quản lý quyền) sẽ mất. Đừng chạy lại seed trên DB đang dùng;
+nếu buộc phải chạy, xuất lại RolePerm / Assign trước.
 
 ---
 

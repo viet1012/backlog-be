@@ -97,6 +97,11 @@ public class ProductionControlPermissionService {
 		cache.remove(normalize(empCode));
 	}
 
+	// Sau khi đổi RolePerm / Assign (màn Quản lý quyền): áp dụng ngay trên instance này
+	public void evictAll() {
+		cache.clear();
+	}
+
 	private EmpPerms load(String empCode) {
 
 		Set<String> roles = new LinkedHashSet<>();

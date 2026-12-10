@@ -1,6 +1,7 @@
 package com.example.backlogbe.exception;
 
 import com.example.backlogbe.controller.ProductionControlAuthController;
+import com.example.backlogbe.controller.ProductionControlPermAdminController;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
@@ -12,11 +13,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 // =========================================================
-// Lỗi 401 / 403 / 429 của /api/production-control/auth: { "status": <code>, "message": "..." }
+// Lỗi 401 / 403 / 404 / 409 / 429 của /api/production-control/auth và /admin/permissions: { "status": <code>, "message": "..." }
 // IllegalArgumentException (sai mật khẩu, thiếu field…) vẫn do GlobalExceptionHandler -> 400 { "message" }.
 // =========================================================
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = ProductionControlAuthController.class)
+@RestControllerAdvice(assignableTypes = {
+		ProductionControlAuthController.class,
+		ProductionControlPermAdminController.class
+})
 public class ProductionControlAuthExceptionHandler {
 
 	@ExceptionHandler(ResponseStatusException.class)

@@ -16,8 +16,10 @@ public final class Perm {
 	public static final String COST_MONITORING = "COST_MONITORING";
 	public static final String MACHINE_LOCATOR = "MACHINE_LOCATOR";
 	public static final String ASSISTANT_LOG = "ASSISTANT_LOG";
-	public static final String GENERAL = "GENERAL";                 // SPH, Asakai, PC training, Sales status, Management, Machine Monitor
+	public static final String GENERAL = "GENERAL";                 // SPH, Asakai, Sales status, Management, Machine Monitor
 	public static final String PDF2CAD = "PDF2CAD";                 // Setting › PDF → CAD (proxy /api/pdf2cad/**)
+	public static final String PC_DOCUMENT = "PC_DOCUMENT";         // Tab TÀI LIỆU (PC Training) – chỉ FE check, chưa có API
+	public static final String PERMISSION = "PERMISSION";           // Setting › Admin › Quản lý quyền (V xem, E sửa) – chỉ ADMIN
 
 	// ---- Action ----
 	public static final String VIEW = "V";
