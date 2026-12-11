@@ -32,7 +32,7 @@ public class ComparePreviousMonthTool implements AssistantTool {
 
 	@Override
 	public String description() {
-		return "So sánh 1 khung với tháng trước: FC TGT, Fluct, Actual cuối tháng trước và Actual cùng kỳ "
+		return "So sánh 1 khung với tháng trước: FC, FC+Inven, Actual cuối tháng trước và Actual cùng kỳ "
 				+ "(cùng ngày D) tháng trước, kèm số tháng này. Dùng khi hỏi so với tháng trước.";
 	}
 
@@ -77,7 +77,7 @@ public class ComparePreviousMonthTool implements AssistantTool {
 			sb.append('|').append(noData).append('\n');
 		} else {
 			sb.append("|FC=").append(fmt(cur.fcTgt()))
-					.append("|Fluct=").append(fmt(fluct(cur)))
+					.append("|FC+Inven=").append(fmt(fluct(cur)))
 					.append(t(lang, "|Actual cùng kỳ=", "|Actual same period=")).append(fmt(current.actAt(cur, d)))
 					.append('\n');
 		}
@@ -89,7 +89,7 @@ public class ComparePreviousMonthTool implements AssistantTool {
 			sb.append('|').append(noData);
 		} else {
 			sb.append("|FC=").append(fmt(prev.fcTgt()))
-					.append("|Fluct=").append(fmt(fluct(prev)))
+					.append("|FC+Inven=").append(fmt(fluct(prev)))
 					.append(t(lang, "|Actual cả tháng=", "|Actual full month=")).append(fmt(prev.actMtdLatest()))
 					.append(t(lang, "|Actual cùng kỳ=", "|Actual same period="))
 					.append(fmt(previous.actAt(prev, prevDay)));
@@ -105,7 +105,7 @@ public class ComparePreviousMonthTool implements AssistantTool {
 
 			sb.append('\n').append(t(lang, "[Chênh tháng này − tháng trước]", "[This month − previous month]"))
 					.append("|FC=").append(CmText.signedK(CmText.subR1(cur.fcTgt(), prev.fcTgt())))
-					.append("|Fluct=").append(CmText.signedK(CmText.subR1(fluct(cur), fluct(prev))))
+					.append("|FC+Inven=").append(CmText.signedK(CmText.subR1(fluct(cur), fluct(prev))))
 					.append(t(lang, "|Actual cùng kỳ=", "|Actual same period=")).append(CmText.signedK(actDiff))
 					.append(actPct == null ? "" : " (" + CmText.signedPct1(actPct) + ")")
 					.append(t(lang, "|Kết luận cùng kỳ=", "|Same-period conclusion="))

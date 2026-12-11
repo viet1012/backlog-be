@@ -179,15 +179,15 @@ public class CostMonitoringChartBuilder {
 		// Câu kết luận
 		String headline;
 		if (over) {
-			headline = t(lang, "Đã vượt Fluct **", "Already above Fluct by **") + CmText.signedK(CmText.subR1(act, fluct)) + "**";
+			headline = t(lang, "Đã vượt FC+Inven **", "Already above FC+Inven by **") + CmText.signedK(CmText.subR1(act, fluct)) + "**";
 		} else if (forecastOver) {
-			headline = t(lang, "Dự báo cuối tháng vượt Fluct **", "Forecast to exceed Fluct by **") + CmText.signedK(a.estimateOver())
+			headline = t(lang, "Dự báo cuối tháng vượt FC+Inven **", "Forecast to exceed FC+Inven by **") + CmText.signedK(a.estimateOver())
 					+ t(lang, "**", "** at month-end");
 		} else if (a.estimateOver() != null) {
-			headline = t(lang, "Dự báo trong Fluct, còn dư **", "Forecast within Fluct, **")
+			headline = t(lang, "Dự báo trong FC+Inven, còn dư **", "Forecast within FC+Inven, **")
 					+ CmText.k1(-a.estimateOver()) + t(lang, "**", "** headroom");
 		} else {
-			headline = t(lang, "Đã dùng ", "Used ") + CmText.pct1(a.pct()) + " Fluct";
+			headline = t(lang, "Đã dùng ", "Used ") + CmText.pct1(a.pct()) + " FC+Inven";
 		}
 
 		// Chip: vượt -> tách target bị hạ / vượt FC; trong Fluct -> ngân sách / ngày
@@ -226,7 +226,7 @@ public class CostMonitoringChartBuilder {
 		// Cầu nối: Fluct → (± target) → FC → (± so với FC) → Dự báo / Actual; target ≈ FC thì không cần
 		List<AssistantCard.Step> bridge = new ArrayList<>();
 		if (fc != null && end != null && targetCut != null && Math.round(targetCut * 10) != 0) {
-			bridge.add(new AssistantCard.Step("Fluct", fluct, AssistantCard.Step.BASE));
+			bridge.add(new AssistantCard.Step("FC+Inven", fluct, AssistantCard.Step.BASE));
 			bridge.add(new AssistantCard.Step(targetCut > 0 ? t(lang, "Target bị hạ", "Target cut") : t(lang, "Target được nâng", "Target raised"),
 					targetCut, AssistantCard.Step.DELTA));
 			bridge.add(new AssistantCard.Step("FC", fc, AssistantCard.Step.TOTAL));
@@ -350,12 +350,12 @@ public class CostMonitoringChartBuilder {
 				names,
 				List.of(
 						new Series(t(lang, "Đang chi / ngày", "Current / day"), Series.ACTUAL, current, status),
-						new Series(t(lang, "Tối đa / ngày (giữ trong Fluct)", "Max / day (stay within Fluct)"), Series.LIMIT, max)
+						new Series(t(lang, "Tối đa / ngày (giữ trong FC+Inven)", "Max / day (stay within FC+Inven)"), Series.LIMIT, max)
 				),
 				null,
 				null,
-				t(lang, "Tối đa / ngày = (Fluct − Actual) / ngày lịch còn lại. Đỏ = đang chi vượt mức tối đa.",
-						"Max / day = (Fluct − Actual) / calendar days left. Red = spending above the maximum.")
+				t(lang, "Tối đa / ngày = (FC+Inven − Actual) / ngày lịch còn lại. Đỏ = đang chi vượt mức tối đa.",
+						"Max / day = (FC+Inven − Actual) / calendar days left. Red = spending above the maximum.")
 		);
 	}
 
@@ -401,9 +401,9 @@ public class CostMonitoringChartBuilder {
 				days,
 				List.of(new Series(t(lang, "Chi trong ngày", "Daily spending"), Series.ACTUAL, amounts, status)),
 				CmText.r2(pace),
-				t(lang, "Nhịp Fluct / ngày", "Fluct pace / day"),
-				t(lang, "Đỏ = ngày chi cao hơn nhịp Fluct / ngày (Fluct / số ngày trong tháng).",
-						"Red = day above the Fluct daily pace (Fluct / days in month).")
+				t(lang, "Nhịp FC+Inven / ngày", "FC+Inven pace / day"),
+				t(lang, "Đỏ = ngày chi cao hơn nhịp FC+Inven / ngày (FC+Inven / số ngày trong tháng).",
+						"Red = day above the FC+Inven daily pace (FC+Inven / days in month).")
 		);
 	}
 
@@ -463,7 +463,7 @@ public class CostMonitoringChartBuilder {
 			series.add(new Series(t(lang, "Dự báo (Estimate)", "Estimate"), Series.ESTIMATE, est));
 		}
 		if (anyFluct) {
-			series.add(new Series("Fluct", Series.TARGET, fluct));
+			series.add(new Series("FC+Inven", Series.TARGET, fluct));
 		}
 		if (fr.a().fc() != null) {
 			series.add(new Series("FC", Series.FC, fc));
@@ -472,11 +472,11 @@ public class CostMonitoringChartBuilder {
 		String note;
 		if (snapshot.monthClosed()) {
 			note = t(lang, "Tháng đã kết thúc: Actual cả tháng ", "Month closed: full-month Actual ") + CmText.k1(fr.a().act())
-					+ t(lang, " / Fluct ", " / Fluct ") + CmText.k1(fr.a().fluct()) + ".";
+					+ t(lang, " / FC+Inven ", " / FC+Inven ") + CmText.k1(fr.a().fluct()) + ".";
 		} else if (fr.a().estimateEom() != null) {
 			note = t(lang, "Dự báo cuối tháng ", "Month-end forecast ") + CmText.k1(fr.a().estimateEom())
 					+ (fr.a().estimatePctOfFluct() != null
-					? t(lang, " (bằng ", " (") + CmText.pct1(fr.a().estimatePctOfFluct()) + t(lang, " Fluct)", " of Fluct)") : "")
+					? t(lang, " (bằng ", " (") + CmText.pct1(fr.a().estimatePctOfFluct()) + t(lang, " FC+Inven)", " of FC+Inven)") : "")
 					+ t(lang, "; actual đến ngày ", "; actual up to day ") + lastAct + ".";
 		} else {
 			note = t(lang, "Actual đến ngày ", "Actual up to day ") + lastAct + ".";
@@ -542,15 +542,15 @@ public class CostMonitoringChartBuilder {
 		if (amount) {
 			return new AssistantChart(
 					AssistantChart.HBAR,
-					t(lang, "Dự báo cuối tháng " + snapshot.month() + " so với Fluct (K$)",
-							"Month-end forecast " + snapshot.month() + " vs Fluct (K$)"),
+					t(lang, "Dự báo cuối tháng " + snapshot.month() + " so với FC+Inven (K$)",
+							"Month-end forecast " + snapshot.month() + " vs FC+Inven (K$)"),
 					"K$",
 					names,
-					List.of(new Series(t(lang, "Dự báo − Fluct", "Forecast − Fluct"), Series.ESTIMATE, values, status)),
+					List.of(new Series(t(lang, "Dự báo − FC+Inven", "Forecast − FC+Inven"), Series.ESTIMATE, values, status)),
 					null,
 					null,
-					t(lang, "Dương = dự báo vượt Fluct, âm = còn dư. Dự báo chính (theo PL; không có PL thì theo nhịp Fluct).",
-							"Positive = forecast above Fluct, negative = headroom. Main forecast (PL-based; Fluct pace when no PL).")
+					t(lang, "Dương = dự báo vượt FC+Inven, âm = còn dư. Dự báo chính (theo PL; không có PL thì theo nhịp FC+Inven).",
+							"Positive = forecast above FC+Inven, negative = headroom. Main forecast (PL-based; FC+Inven pace when no PL).")
 							+ staleNote
 			);
 		}
@@ -558,17 +558,17 @@ public class CostMonitoringChartBuilder {
 		return new AssistantChart(
 				AssistantChart.HBAR,
 				closed
-						? t(lang, "Actual cả tháng " + snapshot.month() + " (% Fluct)", "Full-month Actual " + snapshot.month() + " (% of Fluct)")
-						: t(lang, "Dự báo cuối tháng " + snapshot.month() + " (% Fluct)", "Month-end forecast " + snapshot.month() + " (% of Fluct)"),
+						? t(lang, "Actual cả tháng " + snapshot.month() + " (% FC+Inven)", "Full-month Actual " + snapshot.month() + " (% of FC+Inven)")
+						: t(lang, "Dự báo cuối tháng " + snapshot.month() + " (% FC+Inven)", "Month-end forecast " + snapshot.month() + " (% of FC+Inven)"),
 				"%",
 				names,
 				List.of(new Series(closed ? "Actual" : t(lang, "Dự báo", "Forecast"), Series.ESTIMATE, values, status)),
 				100.0,
-				"Fluct",
+				"FC+Inven",
 				(closed
-						? t(lang, "100% = Fluct.", "100% = Fluct.")
-						: t(lang, "Dự báo chính (theo PL; không có PL thì theo nhịp Fluct). 100% = Fluct.",
-						"Main forecast (PL-based; Fluct pace when no PL). 100% = Fluct."))
+						? t(lang, "100% = FC+Inven.", "100% = FC+Inven.")
+						: t(lang, "Dự báo chính (theo PL; không có PL thì theo nhịp FC+Inven). 100% = FC+Inven.",
+						"Main forecast (PL-based; FC+Inven pace when no PL). 100% = FC+Inven."))
 						+ staleNote
 		);
 	}

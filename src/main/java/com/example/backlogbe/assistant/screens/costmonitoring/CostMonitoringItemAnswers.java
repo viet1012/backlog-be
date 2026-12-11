@@ -1320,7 +1320,7 @@ public class CostMonitoringItemAnswers {
 
 		if (over != null && over > 0 && net > 0) {
 			double share = net / over * 100;
-			sb.append(t(lang, ", so với phần vượt Fluct ", " vs the excess over Fluct ")).append(CmText.signedK(CmText.r1(over)))
+			sb.append(t(lang, ", so với phần vượt FC+Inven ", " vs the excess over FC+Inven ")).append(CmText.signedK(CmText.r1(over)))
 					.append(" (").append(Math.round(share)).append("%) → ")
 					.append(share < 20 ? t(lang, "giá **không phải nguyên nhân chính**, chủ yếu do lượng xuất.",
 							"price is **not the main cause**; it is mostly volume.")

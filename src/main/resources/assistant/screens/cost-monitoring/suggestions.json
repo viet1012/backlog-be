@@ -8,8 +8,8 @@
         },
         {
             "when": "over",
-            "vi": "{div} {cost} vượt bao nhiêu so với FC và Fluct?",
-            "en": "How far is {div} {cost} over FC and Fluct?"
+            "vi": "{div} {cost} vượt bao nhiêu so với FC và FC+Inven?",
+            "en": "How far is {div} {cost} over FC and FC+Inven?"
         },
         {
             "when": "forecast_over",
@@ -18,8 +18,8 @@
         },
         {
             "when": "forecast_over",
-            "vi": "Khi nào {div} {cost} dự kiến vượt Fluct?",
-            "en": "When is {div} {cost} expected to exceed Fluct?"
+            "vi": "Khi nào {div} {cost} dự kiến vượt FC+Inven?",
+            "en": "When is {div} {cost} expected to exceed FC+Inven?"
         },
         {
             "when": "forecast_over",
@@ -43,8 +43,8 @@
         },
         {
             "when": "no_pl",
-            "vi": "Tháng này chưa có PL TGT thì có ảnh hưởng gì không?",
-            "en": "No PL TGT this month, does it matter?"
+            "vi": "Tháng này chưa có PL Simu thì có ảnh hưởng gì không?",
+            "en": "No PL Simu this month, does it matter?"
         },
         {
             "when": "fluct_below_fc",
@@ -102,12 +102,12 @@
                 "en": "What is RM?"
             },
             {
-                "vi": "Fluctuating TGT khác FC TGT thế nào?",
-                "en": "How does Fluctuating TGT differ from FC TGT?"
+                "vi": "FC+Inven khác FC thế nào?",
+                "en": "How does FC+Inven differ from FC?"
             },
             {
-                "vi": "PL TGT dùng để làm gì?",
-                "en": "What is PL TGT for?"
+                "vi": "PL Simu dùng để làm gì?",
+                "en": "What is PL Simu for?"
             },
             {
                 "vi": "Badge OK 27% nghĩa là gì?",
@@ -130,8 +130,8 @@
                 "en": "How is the month-end forecast calculated?"
             },
             {
-                "vi": "Vì sao Fluct thay đổi theo ngày?",
-                "en": "Why does Fluct change by day?"
+                "vi": "Vì sao FC+Inven thay đổi theo ngày?",
+                "en": "Why does FC+Inven change by day?"
             }
         ],
         "analysis": [
@@ -198,8 +198,8 @@
                 "en": "How much can we spend per remaining day to stay on target?"
             },
             {
-                "vi": "Nếu không có PL TGT thì có được không?",
-                "en": "Is it OK without PL TGT?"
+                "vi": "Nếu không có PL Simu thì có được không?",
+                "en": "Is it OK without PL Simu?"
             }
         ]
     }

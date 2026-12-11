@@ -1,6 +1,6 @@
 [
   {
-    "question": "FC TGT là gì?",
+    "question": "FC là gì?",
     "month": "2026-11",
     "mustContain": ["Forecast"],
     "mustNotContain": ["\\[", "\\frac", "MAIN_CAUSE"]
@@ -8,7 +8,7 @@
   {
     "question": "nếu ko có pl thì có dc ko",
     "month": "2026-11",
-    "mustContain": ["Fluct"],
+    "mustContain": ["FC+Inven"],
     "mustNotContain": ["FASTER_THAN_PACE", "WILL_EXCEED"]
   },
   {
@@ -41,7 +41,7 @@
   {
     "question": "PRESS T&SL có vượt không, còn khung nào khác không?",
     "month": "2026-11",
-    "mustContain": ["PRESS T&SL", "Fluct"],
+    "mustContain": ["PRESS T&SL", "FC+Inven"],
     "mustNotContain": ["WILL_EXCEED", "HIGH", "WATCH", "MAIN_CAUSE", "Chỉ gửi dữ liệu khung"]
   },
   {
@@ -67,28 +67,28 @@
   {
     "question": "hôm nay có gì bất thường? cần theo dõi gì?",
     "month": "2026-11",
-    "mustContain": ["dự báo vượt", "Fluct"],
+    "mustContain": ["dự báo vượt", "FC+Inven"],
     "mustNotContain": ["không có bất thường", "không có gì bất thường", "WILL_EXCEED", "MAIN_CAUSE"],
     "llmCallCount": 0
   },
   {
     "question": "Hôm nay có gì bất thường?",
     "month": "2026-11",
-    "mustContain": ["khung dự báo vượt Fluct", "vượt Fluct +", "cuối tháng", "%)"],
+    "mustContain": ["khung dự báo vượt FC+Inven", "vượt FC+Inven +", "cuối tháng", "%)"],
     "mustNotContain": ["không có bất thường", "không có gì bất thường", "Không có bất kỳ khung nào", "KẾT LUẬN", "WILL_EXCEED", "|---", "Không có khung nào", "không khung nào đã vượt", "Không khung nào dự báo vượt"],
     "llmCallCount": 0
   },
   {
     "question": "thông tin chi tiết những bất thường giúp toi?",
     "month": "2026-11",
-    "mustContain": ["khung dự báo vượt Fluct", "vượt Fluct +", "cuối tháng"],
+    "mustContain": ["khung dự báo vượt FC+Inven", "vượt FC+Inven +", "cuối tháng"],
     "mustNotContain": ["không có bất thường", "Không có bất kỳ khung nào", "KẾT LUẬN", "|---", "Không có khung nào", "Không khung nào dự báo vượt", "Không có khung dự báo vượt FC nhưng"],
     "llmCallCount": 0
   },
   {
     "question": "Cứ chi như vậy thì MOLD T&SL có vượt FC không?",
     "month": "2026-11",
-    "mustContain": ["tốc độ chi hiện tại", "K$/ngày", "vượt FC +", "vượt Fluct +"],
+    "mustContain": ["tốc độ chi hiện tại", "K$/ngày", "vượt FC +", "vượt FC+Inven +"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "có thể tiếp tục chi", "nên chi thêm"],
     "llmCallCount": 0
   },
@@ -96,47 +96,47 @@
     "question": "vì sao MOLD T&SL dự báo vượt?",
     "month": "2026-11",
     "mustContain": ["MOLD T&SL", "tiến độ", "K$"],
-    "mustNotContain": ["Ratio dương làm", "do Ratio tăng", "do Fluct cao hơn FC", "KẾT LUẬN", "EARLY_OVERSPEND", "MAIN_CAUSE"]
+    "mustNotContain": ["Ratio dương làm", "do Ratio tăng", "do FC+Inven cao hơn FC", "KẾT LUẬN", "EARLY_OVERSPEND", "MAIN_CAUSE"]
   },
   {
     "question": "bộ phận nào xài tiền T&SL bất thường nhất",
     "month": "2026-11",
-    "mustContain": ["%", "Fluct", "T&SL"],
+    "mustContain": ["%", "FC+Inven", "T&SL"],
     "mustNotContain": ["MAIN_CAUSE", "HIGH", "WATCH"],
     "llmCallCount": 0
   },
   {
     "question": "Bộ phận nào xài T&SL bất thường nhất?",
     "month": "2026-11",
-    "mustContain": ["% Fluct", "T&SL", "FC", "K$"],
+    "mustContain": ["% FC+Inven", "T&SL", "FC", "K$"],
     "mustNotContain": ["tỷ trọng", "KẾT LUẬN", "MAIN_CAUSE", "HIGH", "WATCH", "|---"],
     "llmCallCount": 0
   },
   {
     "question": "Tháng này có vượt không?",
     "month": "2026-11",
-    "mustContain": ["cuối tháng", "Fluct", "FC"],
+    "mustContain": ["cuối tháng", "FC+Inven", "FC"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "HIGH", "WATCH", "Nếu cứ chi như hiện tại", "|---"],
     "llmCallCount": 0
   },
   {
     "question": "cứ chi như vậy thì tháng này có vượt không?",
     "month": "2026-11",
-    "mustContain": ["tốc độ chi hiện tại", "cuối tháng", "Fluct", "FC"],
+    "mustContain": ["tốc độ chi hiện tại", "cuối tháng", "FC+Inven", "FC"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "|---"],
     "llmCallCount": 0
   },
   {
     "question": "dự báo cuối tháng PRESS T&SL bao nhiêu, có vượt FC không?",
     "month": "2026-11",
-    "mustContain": ["cuối tháng", "Fluct", "FC", "PRESS T&SL"],
+    "mustContain": ["cuối tháng", "FC+Inven", "FC", "PRESS T&SL"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "K$/ngày"],
     "llmCallCount": 0
   },
   {
     "question": "MOLD T&SL có vượt FC không",
     "month": "2026-11",
-    "mustContain": ["FC", "Fluct", "cuối tháng"],
+    "mustContain": ["FC", "FC+Inven", "cuối tháng"],
     "mustNotContain": ["WILL_EXCEED", "có thể tiếp tục chi", "nên chi thêm"],
     "llmCallCount": 0
   },
@@ -152,7 +152,7 @@
   {
     "question": "bô phận nào xài tiền T&SL bất thường nhất",
     "month": "2026-11",
-    "mustContain": ["T&SL", "Fluct"],
+    "mustContain": ["T&SL", "FC+Inven"],
     "mustNotContain": ["MAIN_CAUSE", "HIGH", "WATCH"],
     "answerIntent": "ranking"
   },
@@ -191,7 +191,7 @@
   {
     "question": "Mỗi ngày còn lại được chi tối đa bao nhiêu để không vượt target?",
     "month": "2026-11",
-    "mustContain": ["K$/ngày", "Fluct"],
+    "mustContain": ["K$/ngày", "FC+Inven"],
     "mustNotContain": ["KẾT LUẬN"],
     "llmCallCount": 0,
     "answerIntent": "remaining_budget"
@@ -199,7 +199,7 @@
   {
     "question": "hôm nay có data nào bất thường ko ?",
     "month": "2026-11",
-    "mustContain": ["Dữ liệu mới nhất", "khung dự báo vượt Fluct"],
+    "mustContain": ["Dữ liệu mới nhất", "khung dự báo vượt FC+Inven"],
     "mustNotContain": ["không có bất thường", "WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "overview+anomaly_today"
@@ -239,7 +239,7 @@
   {
     "question": "HÔM QUA CÓ GÌ BẤT THƯỜNG KO ?",
     "month": "2026-11",
-    "mustContain": ["Dữ liệu mới nhất", "khung dự báo vượt Fluct"],
+    "mustContain": ["Dữ liệu mới nhất", "khung dự báo vượt FC+Inven"],
     "mustNotContain": ["không có bất thường", "WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "overview+anomaly_today"
@@ -263,9 +263,9 @@
     "answerIntent": "top_detail"
   },
   {
-    "question": "Khung nào có nguy cơ vượt Fluct?",
+    "question": "Khung nào có nguy cơ vượt FC+Inven?",
     "month": "2026-11",
-    "mustContain": ["K$", "Fluct"],
+    "mustContain": ["K$", "FC+Inven"],
     "mustNotContain": ["WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "overview"
@@ -274,7 +274,7 @@
     "question": "Tình hình chi phí tháng này thế nào?",
     "month": "2026-11",
     "mustContain": ["K$"],
-    "mustNotContain": ["trong Fluct cho tất cả khung"],
+    "mustNotContain": ["trong FC+Inven cho tất cả khung"],
     "llmCallCount": 0,
     "answerIntent": "overview"
   },
@@ -402,17 +402,17 @@
     "answerIntent": "why_frame"
   },
   {
-    "question": "Vì sao MOLD RM vượt Fluct?",
+    "question": "Vì sao MOLD RM vượt FC+Inven?",
     "month": "2026-11",
-    "mustContain": ["MOLD RM", "Fluct"],
+    "mustContain": ["MOLD RM", "FC+Inven"],
     "mustNotContain": ["KẾT LUẬN"],
     "llmCallCount": 0
   },
   {
     "question": "Xu hướng chi PRESS RM trong tháng",
     "month": "2026-11",
-    "mustContain": ["Fluct", "thời gian", "Ngày chi cao nhất"],
-    "mustNotContain": ["Fluct theo tiến độ tăng"],
+    "mustContain": ["FC+Inven", "thời gian", "Ngày chi cao nhất"],
+    "mustNotContain": ["FC+Inven theo tiến độ tăng"],
     "llmCallCount": 0,
     "answerIntent": "trend"
   },
@@ -485,9 +485,9 @@
     "llmCallCount": 0
   },
   {
-    "question": "Khi nào PRESS T&SL sẽ vượt Fluct?",
+    "question": "Khi nào PRESS T&SL sẽ vượt FC+Inven?",
     "month": "2026-11",
-    "mustContain": ["PRESS T&SL", "Fluct"],
+    "mustContain": ["PRESS T&SL", "FC+Inven"],
     "mustNotContain": ["WILL_EXCEED", "Est_MTD", "estMtd"],
     "llmCallCount": 0,
     "answerIntent": "when_exceed"
@@ -504,7 +504,7 @@
     "question": "Estimate là gì?",
     "month": "2026-11",
     "mustContain": ["PL", "FC"],
-    "mustNotContain": ["nhịp target", "nhịp Fluct"],
+    "mustNotContain": ["nhịp target", "nhịp FC+Inven"],
     "llmCallCount": 0,
     "answerIntent": "estimate_concept"
   },
@@ -518,7 +518,7 @@
   {
     "question": "OT của PRESS tháng này bao nhiêu?",
     "month": "2026-11",
-    "mustContain": ["PRESS OT", "Fluct"],
+    "mustContain": ["PRESS OT", "FC+Inven"],
     "llmCallCount": 0,
     "answerIntent": "ot_value"
   },
@@ -564,7 +564,7 @@
   {
     "question": "Chi phí PRESS T&SL 3 tháng gần nhất thế nào?",
     "month": "2026-11",
-    "mustContain": ["3 tháng gần đây (đã kết thúc)", "2026-08", "2026-10", "Fluct"],
+    "mustContain": ["3 tháng gần đây (đã kết thúc)", "2026-08", "2026-10", "FC+Inven"],
     "mustNotContain": ["2026-11:", "WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "multi_month"
@@ -572,7 +572,7 @@
   {
     "question": "Trong 3 tháng PRESS T&SL chi phí thế nào?",
     "month": "2026-11",
-    "mustContain": ["2026-09 → 2026-11", "Fluct", "Nhận định"],
+    "mustContain": ["2026-09 → 2026-11", "FC+Inven", "Nhận định"],
     "mustNotContain": ["WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "range_summary"
@@ -580,7 +580,7 @@
   {
     "question": "3 tháng gần đây có khung nào vượt?",
     "month": "2026-11",
-    "mustContain": ["khung vượt Fluct", "2026-08", "2026-10"],
+    "mustContain": ["khung vượt FC+Inven", "2026-08", "2026-10"],
     "mustNotContain": ["2026-11:"],
     "llmCallCount": 0,
     "answerIntent": "multi_month"
@@ -588,7 +588,7 @@
   {
     "question": "Từ tháng 8 đến tháng 10 chi phí các bộ phận ra sao?",
     "month": "2026-11",
-    "mustContain": ["2026-08 → 2026-10", "Nhận định", "Σ Actual / Σ Fluct"],
+    "mustContain": ["2026-08 → 2026-10", "Nhận định", "Σ Actual / Σ FC+Inven"],
     "mustNotContain": ["tháng đang chạy"],
     "llmCallCount": 0,
     "answerIntent": "range_summary"
@@ -604,7 +604,7 @@
   {
     "question": "Vì sao từ tháng 9 đến tháng 11 MOLD RM tăng?",
     "month": "2026-11",
-    "mustContain": ["MOLD RM", "2026-09", "Yếu tố", "Fluct"],
+    "mustContain": ["MOLD RM", "2026-09", "Yếu tố", "FC+Inven"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "range_why"
@@ -708,7 +708,7 @@
     "question": "Khi nào PRESS T&SL vượt PL?",
     "month": "2026-11",
     "mustContain": ["PRESS T&SL", "PL ("],
-    "mustNotContain": ["mốc Fluct"],
+    "mustNotContain": ["mốc FC+Inven"],
     "llmCallCount": 0,
     "answerIntent": "when_exceed_pl"
   },
@@ -721,9 +721,9 @@
     "answerIntent": "bp_compare"
   },
   {
-    "question": "Fluct PRESS T&SL hả?",
+    "question": "FC+Inven PRESS T&SL hả?",
     "month": "2026-11",
-    "mustContain": ["PRESS T&SL", "Fluct"],
+    "mustContain": ["PRESS T&SL", "FC+Inven"],
     "mustNotContain": ["bị hạ"],
     "llmCallCount": 0,
     "answerIntent": "frame_value"
@@ -759,7 +759,7 @@
     "llmCallCount": 0
   },
   {
-    "question": "Tổng dự kiến cuối tháng của RM 3 bộ phận so với Fluct?",
+    "question": "Tổng dự kiến cuối tháng của RM 3 bộ phận so với FC+Inven?",
     "month": "2026-11",
     "mustContain": ["RM"],
     "mustNotContain": ["OT chưa có Actual (chưa nạp số OT)"],

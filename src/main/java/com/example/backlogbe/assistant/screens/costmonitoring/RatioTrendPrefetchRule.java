@@ -83,7 +83,8 @@ public class RatioTrendPrefetchRule implements PrefetchRule {
 			return false;
 		}
 
-		String q = question.toLowerCase(Locale.ROOT);
+		// "FC+Inven" (tên mới) = Fluct
+		String q = CostMonitoringIntentClassifier.aliasTerms(question).toLowerCase(Locale.ROOT);
 
 		// "Target … nâng / hạ", "Ratio … thay đổi / tăng / giảm" (audit 2026-11-10: không gọi tool, trả lời không có số)
 		String folded = CostMonitoringIntentClassifier.fold(question);

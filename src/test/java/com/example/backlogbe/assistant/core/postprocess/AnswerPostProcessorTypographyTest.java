@@ -24,8 +24,8 @@ class AnswerPostProcessorTypographyTest {
 
 	@Test
 	void keepsEnDashAndMinusSign() {
-		assertEquals("ngày 1–8; Actual − Fluct",
-				AnswerPostProcessor.normalizeTypography("ngày 1–8; Actual − Fluct"));
+		assertEquals("ngày 1–8; Actual − FC+Inven",
+				AnswerPostProcessor.normalizeTypography("ngày 1–8; Actual − FC+Inven"));
 	}
 
 	@Test

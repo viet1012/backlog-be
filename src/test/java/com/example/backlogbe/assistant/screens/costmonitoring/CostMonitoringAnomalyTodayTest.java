@@ -75,16 +75,16 @@ class CostMonitoringAnomalyTodayTest {
 		// 1. Câu đầu: không đột biến NHƯNG có khung dự báo vượt
 		String first = text.lines().findFirst().orElse("");
 		assertTrue(first.startsWith("**Hôm nay không có chi đột biến, nhưng "), first);
-		assertTrue(first.contains("khung đang dự báo vượt Fluct**"), first);
+		assertTrue(first.contains("khung đang dự báo vượt FC+Inven**"), first);
 		// dữ liệu test: PRESS OT, GUIDE OT dự báo vượt (MOLD OT trong Fluct)
-		assertTrue(first.contains("khung đang dự báo vượt Fluct** (gồm 2 khung OT dữ liệu cũ)"), first);
+		assertTrue(first.contains("khung đang dự báo vượt FC+Inven** (gồm 2 khung OT dữ liệu cũ)"), first);
 		// "Nặng nhất" không lấy khung dữ liệu cũ (OT chậm 9 ngày)
 		assertFalse(first.contains(" OT ("), first);
 		assertFalse(text.contains("- **PRESS OT**"), text);
 		// Khung OT dự báo vượt nêu ở dòng ⚠
-		assertTrue(text.contains("dự báo OT vượt Fluct (PRESS "), text);
+		assertTrue(text.contains("dự báo OT vượt FC+Inven (PRESS "), text);
 		// 3. Tối đa 3 khung nặng nhất + dòng "… và N khung khác"
-		assertTrue(text.contains("**Dự báo vượt Fluct nhiều nhất (theo K$):**"));
+		assertTrue(text.contains("**Dự báo vượt FC+Inven nhiều nhất (theo K$):**"));
 		// Xếp theo K$ vượt: PRESS T&SL (+100.3) trước MOLD T&SL (+39.6)
 		assertTrue(text.indexOf("- **PRESS T&SL**: vượt **+100.3 K$**") >= 0, text);
 		assertTrue(text.indexOf("- **PRESS T&SL**") < text.indexOf("- **MOLD T&SL**"), text);

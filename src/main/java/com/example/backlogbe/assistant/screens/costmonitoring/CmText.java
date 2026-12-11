@@ -69,9 +69,9 @@ public final class CmText {
 	public static String forecastOutlook(CostMonitoringAssessment a, String lang) {
 
 		return switch (a.forecastStatus()) {
-			case CostMonitoringAssessment.WILL_EXCEED -> t(lang, "Dự báo vượt Fluct ", "Forecast to exceed Fluct by ")
+			case CostMonitoringAssessment.WILL_EXCEED -> t(lang, "Dự báo vượt FC+Inven ", "Forecast to exceed FC+Inven by ")
 					+ signedK(a.forecastGap());
-			case CostMonitoringAssessment.WITHIN -> t(lang, "Dự báo trong Fluct, còn dư ", "Forecast within Fluct, remaining ")
+			case CostMonitoringAssessment.WITHIN -> t(lang, "Dự báo trong FC+Inven, còn dư ", "Forecast within FC+Inven, remaining ")
 					+ k1(a.forecastGap());
 			default -> noData(lang);
 		};
@@ -98,7 +98,7 @@ public final class CmText {
 			target.append(noData(lang));
 		} else {
 			target.append(t(lang, "cuối tháng=", "month-end=")).append(k1(a.targetScenario()));
-			appendVs(target, a.targetScenarioVsFluct(), "Fluct", lang);
+			appendVs(target, a.targetScenarioVsFluct(), "FC+Inven", lang);
 			appendVs(target, a.targetScenarioVsFc(), "FC", lang);
 		}
 		parts.add(target.toString());
@@ -112,7 +112,7 @@ public final class CmText {
 		} else {
 			linear.append(t(lang, "tốc độ=", "rate=")).append(rate(a.currentRate(), lang))
 					.append(t(lang, "; cuối tháng=", "; month-end=")).append(k1(a.linearForecast()));
-			appendVs(linear, a.linearVsFluct(), "Fluct", lang);
+			appendVs(linear, a.linearVsFluct(), "FC+Inven", lang);
 			appendVs(linear, a.linearVsFc(), "FC", lang);
 		}
 		parts.add(linear.toString());
@@ -121,7 +121,7 @@ public final class CmText {
 		StringBuilder budget = new StringBuilder(t(lang, "Ngân sách còn lại mỗi ngày=", "Remaining budget per day="));
 		budget.append(a.remainingPerDay() == null ? noData(lang) : signedRate(a.remainingPerDay(), lang))
 				.append(t(lang, "; Nhịp target mỗi ngày=", "; Target daily rate="))
-				.append(a.fluctDailyRate() == null ? noData(lang) : rate(a.fluctDailyRate(), lang) + " (Fluct / N)");
+				.append(a.fluctDailyRate() == null ? noData(lang) : rate(a.fluctDailyRate(), lang) + " (FC+Inven / N)");
 
 		String compare = budgetVsRate(a.remainingPerDay(), a.fluctDailyRate(), lang);
 		if (!compare.isEmpty()) {
@@ -156,12 +156,12 @@ public final class CmText {
 
 		return t(lang, "Dự báo cuối tháng (CHÍNH", "Month-end forecast (MAIN")
 				+ (base.isEmpty() ? "" : ", " + base) + ")=" + k1(a.estimateEom())
-				+ t(lang, "|Dự báo bằng % Fluct=", "|Forecast as % of Fluct=") + pct1(a.estimatePctOfFluct())
-				+ t(lang, "|Vượt Fluct %=", "|Over Fluct %=") + signedPct1(a.estimateOverPct())
-				+ t(lang, "|Dự báo so với Fluct=", "|Forecast vs Fluct=")
+				+ t(lang, "|Dự báo bằng % FC+Inven=", "|Forecast as % of FC+Inven=") + pct1(a.estimatePctOfFluct())
+				+ t(lang, "|Vượt FC+Inven %=", "|Over FC+Inven %=") + signedPct1(a.estimateOverPct())
+				+ t(lang, "|Dự báo so với FC+Inven=", "|Forecast vs FC+Inven=")
 				+ signedK(a.estimateOver(),
-				t(lang, "dự báo vượt Fluct", "forecast above Fluct"),
-				t(lang, "dự báo dưới Fluct, còn dư", "forecast below Fluct, headroom"))
+				t(lang, "dự báo vượt FC+Inven", "forecast above FC+Inven"),
+				t(lang, "dự báo dưới FC+Inven, còn dư", "forecast below FC+Inven, headroom"))
 				+ t(lang, "|Dự báo so với FC=", "|Forecast vs FC=")
 				+ signedK(a.estimateOverFc(),
 				t(lang, "dự báo vượt FC", "forecast above FC"),
@@ -176,19 +176,19 @@ public final class CmText {
 
 		return t(lang, "Kết luận nếu cứ chi như hiện tại (PHỤ – chỉ dùng cho câu \"cứ chi như vậy / giữ tốc độ\")=",
 				"Outlook if spending continues at current rate (SECONDARY – only for \"at this rate\" questions)=")
-				+ projectedVerdict(a.projectedOver(), "Fluct", lang)
+				+ projectedVerdict(a.projectedOver(), "FC+Inven", lang)
 				+ "; " + projectedVerdict(a.projectedOverFc(), "FC", lang)
 				+ '\n'
 				+ t(lang, "Dự báo cuối tháng theo tốc độ chi hiện tại=", "Month-end projection at current spending rate=")
 				+ k1(a.projectedEom())
 				+ t(lang, "|Tốc độ chi hiện tại=", "|Current spending rate=") + rate(a.currentRate(), lang)
 				+ " (× N=" + n + t(lang, " ngày)", " days)")
-				+ t(lang, "|Dự báo so với Fluct=", "|Projection vs Fluct=")
+				+ t(lang, "|Dự báo so với FC+Inven=", "|Projection vs FC+Inven=")
 				+ signedK(a.projectedOver(),
-				t(lang, "dự báo vượt Fluct", "projected above Fluct"),
-				t(lang, "dự báo dưới Fluct, còn dư", "projected below Fluct, headroom"))
-				+ t(lang, "|Dự báo bằng % Fluct=", "|Projection as % of Fluct=") + pct1(a.projectedPctOfFluct())
-				+ t(lang, "|Vượt Fluct %=", "|Over Fluct %=") + signedPct1(a.projectedOverPct())
+				t(lang, "dự báo vượt FC+Inven", "projected above FC+Inven"),
+				t(lang, "dự báo dưới FC+Inven, còn dư", "projected below FC+Inven, headroom"))
+				+ t(lang, "|Dự báo bằng % FC+Inven=", "|Projection as % of FC+Inven=") + pct1(a.projectedPctOfFluct())
+				+ t(lang, "|Vượt FC+Inven %=", "|Over FC+Inven %=") + signedPct1(a.projectedOverPct())
 				+ t(lang, "|Dự báo so với FC=", "|Projection vs FC=")
 				+ signedK(a.projectedOverFc(),
 				t(lang, "dự báo vượt FC", "projected above FC"),
@@ -208,9 +208,9 @@ public final class CmText {
 		}
 
 		return t(lang, "cuối tháng khoảng ", "month-end about ") + k1(a.projectedEom())
-				+ t(lang, "; so với Fluct=", "; vs Fluct=") + signedK(a.projectedOver())
+				+ t(lang, "; so với FC+Inven=", "; vs FC+Inven=") + signedK(a.projectedOver())
 				+ (a.projectedPctOfFluct() == null ? ""
-				: t(lang, " (bằng ", " (") + pct1(a.projectedPctOfFluct()) + t(lang, " Fluct, Vượt Fluct % ", " of Fluct, Over Fluct % ")
+				: t(lang, " (bằng ", " (") + pct1(a.projectedPctOfFluct()) + t(lang, " FC+Inven, Vượt FC+Inven % ", " of FC+Inven, Over FC+Inven % ")
 				+ signedPct1(a.projectedOverPct()) + ")")
 				+ t(lang, "; so với FC=", "; vs FC=") + signedK(a.projectedOverFc())
 				+ t(lang, "; tốc độ=", "; rate=") + rate(a.currentRate(), lang);
@@ -261,7 +261,7 @@ public final class CmText {
 		}
 
 		if (remainingPerDay < 0) {
-			return t(lang, "đã hết ngân sách (Actual đã vượt Fluct)", "budget used up (Actual already above Fluct)");
+			return t(lang, "đã hết ngân sách (Actual đã vượt FC+Inven)", "budget used up (Actual already above FC+Inven)");
 		}
 
 		String diff = String.format(Locale.ROOT, "%.2f", remainingPerDay - dailyRate);
@@ -272,11 +272,11 @@ public final class CmText {
 
 		return remainingPerDay < dailyRate
 				? t(lang,
-				"thấp hơn nhịp target: phải chi chậm hơn nhịp target mới không vượt Fluct",
-				"below target daily rate: spending must be slower than target rate to stay within Fluct")
+				"thấp hơn nhịp target: phải chi chậm hơn nhịp target mới không vượt FC+Inven",
+				"below target daily rate: spending must be slower than target rate to stay within FC+Inven")
 				: t(lang,
-				"cao hơn nhịp target: chi đúng nhịp target vẫn không vượt Fluct",
-				"above target daily rate: spending at target rate stays within Fluct");
+				"cao hơn nhịp target: chi đúng nhịp target vẫn không vượt FC+Inven",
+				"above target daily rate: spending at target rate stays within FC+Inven");
 	}
 
 	// "+1.25 K$/ngày" / "-0.50 K$/ngày"; null -> trống
@@ -299,12 +299,12 @@ public final class CmText {
 		String text = signedK(gap);
 
 		if (text.startsWith("0.0")) {
-			return t(lang, "Bằng Fluct", "Equal to Fluct");
+			return t(lang, "Bằng FC+Inven", "Equal to FC+Inven");
 		}
 
 		return gap > 0
-				? t(lang, "Vượt Fluct ", "Over Fluct by ") + text
-				: t(lang, "Trong Fluct, còn dư ", "Within Fluct, remaining ") + k1(-gap);
+				? t(lang, "Vượt FC+Inven ", "Over FC+Inven by ") + text
+				: t(lang, "Trong FC+Inven, còn dư ", "Within FC+Inven, remaining ") + k1(-gap);
 	}
 
 	public static String monthStatus(boolean closed, String lang) {
@@ -375,7 +375,7 @@ public final class CmText {
 		}
 
 		if ("Fluct".equals(base)) {
-			return t(lang, "theo Fluct", "based on Fluct");
+			return t(lang, "theo FC+Inven", "based on FC+Inven");
 		}
 
 		return "";
@@ -385,12 +385,12 @@ public final class CmText {
 
 		return switch (code) {
 			case CostMonitoringAssessment.MODE_IN_PROGRESS ->
-					t(lang, "Chưa vượt Fluct, phân tích so với tiến độ", "Not over Fluct yet, analysed against pace");
+					t(lang, "Chưa vượt FC+Inven, phân tích so với tiến độ", "Not over FC+Inven yet, analysed against pace");
 			case CostMonitoringAssessment.MODE_OVER ->
-					t(lang, "Đã vượt Fluct, tách phần target bị hạ và phần chi vượt FC",
-							"Over Fluct, split into target cut and spending above FC");
+					t(lang, "Đã vượt FC+Inven, tách phần target bị hạ và phần chi vượt FC",
+							"Over FC+Inven, split into target cut and spending above FC");
 			case CostMonitoringAssessment.MODE_CLOSED_WITHIN ->
-					t(lang, "Tháng đã kết thúc, trong Fluct", "Month closed, within Fluct");
+					t(lang, "Tháng đã kết thúc, trong FC+Inven", "Month closed, within FC+Inven");
 			default -> noData(lang);
 		};
 	}
@@ -409,7 +409,7 @@ public final class CmText {
 			case ExplainVarianceTool.CAUSE_BOTH ->
 					t(lang, "Vượt do cả target bị hạ và chi nhiều hơn FC",
 							"Over because of both target cut and spending above FC");
-			case ExplainVarianceTool.CAUSE_NONE -> t(lang, "Actual gần bằng Fluct", "Actual is close to Fluct");
+			case ExplainVarianceTool.CAUSE_NONE -> t(lang, "Actual gần bằng FC+Inven", "Actual is close to FC+Inven");
 			default -> noData(lang);
 		};
 	}
@@ -422,10 +422,10 @@ public final class CmText {
 	// tháng chưa nạp thì chưa có – nói rõ, không coi là chi 0.
 	public static String noActualNote(String cost, String lang) {
 		return "OT".equals(cost)
-				? t(lang, "OT tháng này chưa có Actual (chưa nạp số OT); chỉ có FC / Fluct.",
-						"OT has no Actual this month (OT figures not loaded yet); FC / Fluct only.")
-				: t(lang, "Khung này chưa có Actual trong tháng; chỉ có FC / Fluct.",
-						"This chart has no Actual this month; FC / Fluct only.");
+				? t(lang, "OT tháng này chưa có Actual (chưa nạp số OT); chỉ có FC / FC+Inven.",
+						"OT has no Actual this month (OT figures not loaded yet); FC / FC+Inven only.")
+				: t(lang, "Khung này chưa có Actual trong tháng; chỉ có FC / FC+Inven.",
+						"This chart has no Actual this month; FC / FC+Inven only.");
 	}
 
 	public static String none(String lang) {
@@ -608,12 +608,12 @@ public final class CmText {
 
 		String base = forecastBase(a.estimateBase(), lang);
 		String pct = a.estimatePctOfFluct() == null ? ""
-				: t(lang, "bằng ", "") + pct1(a.estimatePctOfFluct()) + t(lang, " Fluct", " of Fluct");
+				: t(lang, "bằng ", "") + pct1(a.estimatePctOfFluct()) + t(lang, " FC+Inven", " of FC+Inven");
 		String paren = base.isEmpty() && pct.isEmpty() ? ""
 				: " (" + base + (base.isEmpty() || pct.isEmpty() ? "" : ", ") + pct + ")";
 
 		return t(lang, "cuối tháng khoảng ", "month-end about ") + k1(a.estimateEom()) + paren
-				+ "; " + versus("Fluct", a.estimateOver(), a.estimateOverPct(), lang)
+				+ "; " + versus("FC+Inven", a.estimateOver(), a.estimateOverPct(), lang)
 				+ "; " + versus("FC", a.estimateOverFc(), null, lang);
 	}
 
@@ -626,7 +626,7 @@ public final class CmText {
 		}
 
 		return t(lang, "theo tốc độ chi hiện tại thì cuối tháng khoảng ", "at the current spending rate, month-end about ")
-				+ k1(a.projectedEom()) + ", " + versus("Fluct", a.projectedOver(), a.projectedOverPct(), lang);
+				+ k1(a.projectedEom()) + ", " + versus("FC+Inven", a.projectedOver(), a.projectedOverPct(), lang);
 	}
 
 	// Dòng 1 khung cho bản tóm tắt / khối KẾT LUẬN (dự báo PHỤ – tốc độ chi hiện tại):
@@ -639,8 +639,8 @@ public final class CmText {
 
 		return t(lang, "cuối tháng khoảng ", "month-end about ") + k1(a.projectedEom())
 				+ (a.projectedPctOfFluct() == null ? ""
-				: t(lang, " (bằng ", " (") + pct1(a.projectedPctOfFluct()) + t(lang, " Fluct)", " of Fluct)"))
-				+ "; " + versus("Fluct", a.projectedOver(), a.projectedOverPct(), lang)
+				: t(lang, " (bằng ", " (") + pct1(a.projectedPctOfFluct()) + t(lang, " FC+Inven)", " of FC+Inven)"))
+				+ "; " + versus("FC+Inven", a.projectedOver(), a.projectedOverPct(), lang)
 				+ "; " + versus("FC", a.projectedOverFc(), null, lang);
 	}
 

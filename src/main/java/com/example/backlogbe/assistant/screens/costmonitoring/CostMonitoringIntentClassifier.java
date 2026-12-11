@@ -176,14 +176,28 @@ final class CostMonitoringIntentClassifier {
 		}
 	}
 
-	// Chữ thường, bỏ dấu tiếng Việt (đ -> d), gộp khoảng trắng
+	// Tên hiển thị mới (2026-12): FC+Inven = Fluct (Fluctuating TGT), PL Simu = PL TGT.
+	// Quy về tên cũ để các luật từ khoá ("fluct", "pl"…) khớp cả câu hỏi dùng tên mới.
+	private static final Pattern FC_INVEN = Pattern.compile("(?i)(?<![\\p{L}\\p{N}_])fc\\s*[+&]?\\s*inven(?![\\p{L}\\p{N}_])");
+	private static final Pattern PL_SIMU = Pattern.compile("(?i)(?<![\\p{L}\\p{N}_])pl\\s*simu(?:lation)?(?![\\p{L}\\p{N}_])");
+
+	static String aliasTerms(String text) {
+
+		if (text == null) {
+			return "";
+		}
+
+		return PL_SIMU.matcher(FC_INVEN.matcher(text).replaceAll("Fluct")).replaceAll("PL");
+	}
+
+	// Chữ thường, bỏ dấu tiếng Việt (đ -> d), gộp khoảng trắng; tên mới FC+Inven / PL Simu quy về Fluct / PL
 	static String fold(String text) {
 
 		if (text == null) {
 			return "";
 		}
 
-		String s = Normalizer.normalize(text, Normalizer.Form.NFD)
+		String s = Normalizer.normalize(aliasTerms(text), Normalizer.Form.NFD)
 				.replaceAll("\\p{M}+", "")
 				.replace('đ', 'd').replace('Đ', 'D')
 				.toLowerCase(Locale.ROOT);

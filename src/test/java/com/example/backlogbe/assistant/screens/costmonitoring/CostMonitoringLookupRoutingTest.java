@@ -72,9 +72,9 @@ class CostMonitoringLookupRoutingTest {
 
 	@Test
 	void compactOverviewKeepsSummaryAndFirstGroup() {
-		String overview = "Có 4 khung dự báo vượt Fluct, 1 khung dự báo vượt FC nhưng trong Fluct:\n\n"
-				+ "**Dự báo vượt Fluct (4 khung):**\n- GUIDE T&SL: vượt Fluct +6.6 K$ (+11.1%)\n\n"
-				+ "**Dự báo vượt FC nhưng trong Fluct (1 khung):**\n- PRESS RM: vượt FC +14.8 K$\n\n"
+		String overview = "Có 4 khung dự báo vượt FC+Inven, 1 khung dự báo vượt FC nhưng trong FC+Inven:\n\n"
+				+ "**Dự báo vượt FC+Inven (4 khung):**\n- GUIDE T&SL: vượt FC+Inven +6.6 K$ (+11.1%)\n\n"
+				+ "**Dự báo vượt FC nhưng trong FC+Inven (1 khung):**\n- PRESS RM: vượt FC +14.8 K$\n\n"
 				+ "_Số liệu tháng 2026-11, actual đến ngày 9._";
 		String compact = CostMonitoringAnswerGuide.compactOverview(overview, "vi");
 		assertTrue(compact.contains("GUIDE T&SL"));

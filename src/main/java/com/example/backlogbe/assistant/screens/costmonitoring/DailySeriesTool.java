@@ -65,10 +65,10 @@ public class DailySeriesTool implements AssistantTool {
 	public String description() {
 		return "Lấy chi phí theo từng ngày của 1 khung trong tháng đang xem (thứ trong tuần, ngày nhà máy nghỉ, "
 				+ "WD_Office, chi trong ngày, "
-				+ "Actual cộng dồn, Estimate (MTD) dự kiến, Fluct của chính ngày đó, Fluct theo tiến độ, % đã dùng, "
-				+ "% thời gian), từ ngày 1 đến ngày có dữ liệu mới nhất, kèm Estimate cuối tháng và ngày dự kiến vượt Fluct. "
+				+ "Actual cộng dồn, Estimate (MTD) dự kiến, FC+Inven của chính ngày đó, FC+Inven theo tiến độ, % đã dùng, "
+				+ "% thời gian), từ ngày 1 đến ngày có dữ liệu mới nhất, kèm Estimate cuối tháng và ngày dự kiến vượt FC+Inven. "
 				+ "Dùng cho câu hỏi về xu hướng theo ngày, một ngày cụ thể, ngày nào chi nhiều, tăng đột biến, "
-				+ "đến ngày X dự kiến bao nhiêu, khi nào vượt Fluct.";
+				+ "đến ngày X dự kiến bao nhiêu, khi nào vượt FC+Inven.";
 	}
 
 	@Override
@@ -123,12 +123,12 @@ public class DailySeriesTool implements AssistantTool {
 				.append('\n');
 		sb.append(t(lang,
 				"[Chi phí theo ngày] cột=ngày|thứ|ngày nghỉ (nhà máy, WD_All=0)|WD_Office (0 = văn phòng nghỉ)"
-						+ "|chi trong ngày|Actual cộng dồn|Estimate (MTD, dự kiến cộng dồn)|Fluct (giá trị trong ngày)"
-						+ "|Fluct theo tiến độ|% đã dùng|% thời gian"
+						+ "|chi trong ngày|Actual cộng dồn|Estimate (MTD, dự kiến cộng dồn)|FC+Inven (giá trị trong ngày)"
+						+ "|FC+Inven theo tiến độ|% đã dùng|% thời gian"
 						+ (monthEnd ? " (ngày sau D chưa tới: chỉ có Estimate, không phải Actual)" : ""),
 				"[Daily cost] cols=day|weekday|holiday (factory, WD_All=0)|WD_Office (0 = office closed)"
-						+ "|spent that day|cumulative actual|Estimate (MTD, expected cumulative)|Fluct (value on that day)"
-						+ "|Fluct by pace|% used|% of time"
+						+ "|spent that day|cumulative actual|Estimate (MTD, expected cumulative)|FC+Inven (value on that day)"
+						+ "|FC+Inven by pace|% used|% of time"
 						+ (monthEnd ? " (days after D have not come yet: Estimate only, not Actual)" : ""))).append('\n');
 
 		Double lastMtd = 0.0;
@@ -200,7 +200,7 @@ public class DailySeriesTool implements AssistantTool {
 					.append(base).append(")=").append(fmt(chart.estMonthEnd())).append(" K$");
 			String cross = CmText.estimateCrossText(chart, lang);
 			if (cross != null) {
-				sb.append(t(lang, "|Ngày dự kiến vượt Fluct (theo Estimate)=", "|Expected day to exceed Fluct (by Estimate)="))
+				sb.append(t(lang, "|Ngày dự kiến vượt FC+Inven (theo Estimate)=", "|Expected day to exceed FC+Inven (by Estimate)="))
 						.append(cross);
 			}
 			sb.append('\n');

@@ -100,9 +100,9 @@ final class CostMonitoringAnswerTemplate {
 		if (closed) {
 			sb.append(top.a().pct() == null
 					? t(lang, "Tháng đã kết thúc; chưa đủ dữ liệu để xếp hạng.", "Month closed; not enough data to rank.")
-					: t(lang, "Tháng đã kết thúc. Đứng đầu theo Actual / Fluct: **", "Month closed. Top by Actual / Fluct: **")
+					: t(lang, "Tháng đã kết thúc. Đứng đầu theo Actual / FC+Inven: **", "Month closed. Top by Actual / FC+Inven: **")
 					+ top.name() + "** (" + t(lang, "Actual bằng ", "Actual at ") + CmText.pct1(top.a().pct())
-					+ t(lang, " Fluct; ", " of Fluct; ") + CmText.monthResult(top.a(), lang) + ").")
+					+ t(lang, " FC+Inven; ", " of FC+Inven; ") + CmText.monthResult(top.a(), lang) + ").")
 					.append('\n');
 
 			CostMonitoringAnswerGuide.appendClosedRanking(sb, frames, lang, true);
@@ -118,15 +118,15 @@ final class CostMonitoringAnswerTemplate {
 			sb.append(t(lang, "Đứng đầu theo dự báo cuối tháng: **", "Top by month-end forecast: **"))
 					.append(top.name()).append("**, ")
 					.append(t(lang, "bằng ", "at ")).append(CmText.pct1(a.estimatePctOfFluct()))
-					.append(t(lang, " Fluct (", " of Fluct ("))
-					.append(CmText.versus("Fluct", a.estimateOver(), a.estimateOverPct(), lang)).append(").");
+					.append(t(lang, " FC+Inven (", " of FC+Inven ("))
+					.append(CmText.versus("FC+Inven", a.estimateOver(), a.estimateOverPct(), lang)).append(").");
 		}
 
 		Optional<Frame> byAmount = CostMonitoringAnswerGuide.topByAmount(frames);
 
 		if (byAmount.isPresent() && byAmount.get() != top) {
 			Frame f = byAmount.get();
-			sb.append(t(lang, " Vượt Fluct nhiều nhất theo K$: **", " Largest excess over Fluct in K$: **"))
+			sb.append(t(lang, " Vượt FC+Inven nhiều nhất theo K$: **", " Largest excess over FC+Inven in K$: **"))
 					.append(f.name()).append("** ").append(CmText.signedK(f.a().estimateOver()))
 					.append(" (").append(CmText.signedPct1(f.a().estimateOverPct())).append(").");
 		}
@@ -151,7 +151,7 @@ final class CostMonitoringAnswerTemplate {
 			for (Frame f : frames) {
 				CostMonitoringAssessment a = f.a();
 				sb.append("- **").append(f.name()).append("**: Actual ").append(CmText.k1(a.act()))
-						.append("; ").append(CmText.versus("Fluct", CmText.subR1(a.act(), a.fluct()), null, lang))
+						.append("; ").append(CmText.versus("FC+Inven", CmText.subR1(a.act(), a.fluct()), null, lang))
 						.append("; ").append(CmText.versus("FC", CmText.subR1(a.act(), a.fc()), null, lang))
 						.append('\n');
 			}
@@ -192,9 +192,9 @@ final class CostMonitoringAnswerTemplate {
 
 			sb.append("- ").append(frames.size() > 1 ? f.name() + " – " : "")
 					.append(t(lang, "Thực tế: chưa vượt (Actual ", "Actual: not above yet (Actual "))
-					.append(CmText.k1(a.act())).append(" / Fluct ").append(CmText.k1(a.fluct())).append(')');
+					.append(CmText.k1(a.act())).append(" / FC+Inven ").append(CmText.k1(a.fluct())).append(')');
 			if (cross != null && a.estimateWillExceed()) {
-				sb.append(t(lang, "; dự kiến vượt Fluct từ ", "; expected to exceed Fluct from ")).append(cross);
+				sb.append(t(lang, "; dự kiến vượt FC+Inven từ ", "; expected to exceed FC+Inven from ")).append(cross);
 			}
 			sb.append('\n');
 		}
@@ -208,17 +208,17 @@ final class CostMonitoringAnswerTemplate {
 				return t(lang, "chưa có dự báo", "has no projection");
 			}
 			if (positive(a.projectedOver())) {
-				return t(lang, "dự báo cuối tháng vượt Fluct", "is projected above Fluct at month-end")
+				return t(lang, "dự báo cuối tháng vượt FC+Inven", "is projected above FC+Inven at month-end")
 						+ (positive(a.projectedOverFc()) ? t(lang, " và vượt FC", " and above FC") : "");
 			}
 			return positive(a.projectedOverFc())
-					? t(lang, "dự báo cuối tháng vượt FC nhưng vẫn trong Fluct",
-					"is projected above FC but within Fluct at month-end")
-					: t(lang, "dự báo cuối tháng trong Fluct và FC", "is projected within Fluct and FC at month-end");
+					? t(lang, "dự báo cuối tháng vượt FC nhưng vẫn trong FC+Inven",
+					"is projected above FC but within FC+Inven at month-end")
+					: t(lang, "dự báo cuối tháng trong FC+Inven và FC", "is projected within FC+Inven and FC at month-end");
 		}
 
 		if (a.alreadyOver()) {
-			return t(lang, "Actual đã vượt Fluct", "Actual is already above Fluct");
+			return t(lang, "Actual đã vượt FC+Inven", "Actual is already above FC+Inven");
 		}
 		if (a.estimateEom() == null) {
 			// Audit 2026-11-10 ("OT của MOLD có vượt không?"): nói rõ lý do thay vì chỉ "chưa có dự báo"
@@ -228,14 +228,14 @@ final class CostMonitoringAnswerTemplate {
 					: t(lang, "chưa có dự báo", "has no forecast");
 		}
 		if (a.estimateWillExceed()) {
-			return t(lang, "dự báo cuối tháng vượt Fluct", "is forecast above Fluct at month-end")
+			return t(lang, "dự báo cuối tháng vượt FC+Inven", "is forecast above FC+Inven at month-end")
 					+ (positive(a.estimateOverFc()) ? t(lang, " và vượt FC", " and above FC") : "");
 		}
 
 		return positive(a.estimateOverFc())
-				? t(lang, "dự báo cuối tháng vượt FC nhưng vẫn trong Fluct",
-				"is forecast above FC but within Fluct at month-end")
-				: t(lang, "dự báo cuối tháng trong Fluct và FC", "is forecast within Fluct and FC at month-end");
+				? t(lang, "dự báo cuối tháng vượt FC nhưng vẫn trong FC+Inven",
+				"is forecast above FC but within FC+Inven at month-end")
+				: t(lang, "dự báo cuối tháng trong FC+Inven và FC", "is forecast within FC+Inven and FC at month-end");
 	}
 
 	// "_Số liệu tháng 2026-11, actual đến ngày 7; <cơ sở dự báo>._" – cơ sở theo estimateBase thực tế của các khung:
@@ -260,9 +260,9 @@ final class CostMonitoringAnswerTemplate {
 
 			// Khung chưa có PL: Est theo FC; chưa có Est (chưa có Actual) theo nhịp Fluct
 			String noPl = anyFc && anyFluct
-					? t(lang, "theo FC hoặc nhịp Fluct", "based on FC or the Fluct pace")
+					? t(lang, "theo FC hoặc nhịp FC+Inven", "based on FC or the FC+Inven pace")
 					: anyFc ? t(lang, "theo FC", "based on FC")
-					: t(lang, "theo nhịp Fluct", "based on the Fluct pace");
+					: t(lang, "theo nhịp FC+Inven", "based on the FC+Inven pace");
 
 			if (!anyFc && !anyFluct) {
 				base = t(lang, "dự báo theo PL", "forecast based on PL");

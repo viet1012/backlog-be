@@ -124,11 +124,11 @@ public class ExplainVarianceTool implements AssistantTool {
 
 	@Override
 	public String description() {
-		return "Phân tích vì sao 1 khung vượt, có nguy cơ vượt hoặc thấp hơn Fluctuating TGT: "
+		return "Phân tích vì sao 1 khung vượt, có nguy cơ vượt hoặc thấp hơn FC+Inven: "
 				+ "khi chưa vượt thì so Actual với tiến độ (chi vượt tiến độ), khi đã vượt thì tách phần target bị hạ "
 				+ "và phần chi vượt FC; kèm tiến độ, dự báo, rủi ro, kết luận chính, 3 ngày chi lớn nhất; "
 				+ "với T&SL / RM so cùng kỳ tháng trước theo Category và vật tư. "
-				+ "Đầu kết quả: dự báo cuối tháng CHÍNH (theo PL) so với Fluct và FC, rồi dự báo PHỤ theo tốc độ chi "
+				+ "Đầu kết quả: dự báo cuối tháng CHÍNH (theo PL) so với FC+Inven và FC, rồi dự báo PHỤ theo tốc độ chi "
 				+ "hiện tại (chỉ cho câu \"cứ chi như vậy\"). "
 				+ "Dùng cho câu hỏi \"vì sao vượt / thấp\" và câu hỏi dự báo \"cuối tháng / có vượt không / cứ chi như vậy\".";
 	}
@@ -217,7 +217,7 @@ public class ExplainVarianceTool implements AssistantTool {
 			CostMonitoringAssessment a = CostMonitoringAssessment.of(snapshot, chart);
 
 			sb.append("FC=").append(CmText.k1(chart.fcTgt()))
-					.append("|Fluct=").append(CmText.k1(a.fluct()))
+					.append("|FC+Inven=").append(CmText.k1(a.fluct()))
 					.append("|Actual=").append(CmText.k1(a.act()));
 
 			if (a.closed()) {
@@ -228,16 +228,16 @@ public class ExplainVarianceTool implements AssistantTool {
 				sb.append(t(lang, "|Dự báo cuối tháng (chính", "|Month-end forecast (main"))
 						.append(base.isEmpty() ? "" : ", " + base).append(")=")
 						.append(CmText.k1(a.estimateEom()))
-						.append(t(lang, "|Dự báo bằng % Fluct=", "|Forecast % of Fluct="))
+						.append(t(lang, "|Dự báo bằng % FC+Inven=", "|Forecast % of FC+Inven="))
 						.append(CmText.pct1(a.estimatePctOfFluct()))
-						.append(t(lang, "|Vượt Fluct %=", "|Over Fluct %=")).append(CmText.signedPct1(a.estimateOverPct()))
-						.append(t(lang, "|Dự báo so với Fluct=", "|Forecast vs Fluct=")).append(CmText.signedK(a.estimateOver()))
+						.append(t(lang, "|Vượt FC+Inven %=", "|Over FC+Inven %=")).append(CmText.signedPct1(a.estimateOverPct()))
+						.append(t(lang, "|Dự báo so với FC+Inven=", "|Forecast vs FC+Inven=")).append(CmText.signedK(a.estimateOver()))
 						.append(t(lang, "|Dự báo so với FC=", "|Forecast vs FC=")).append(CmText.signedK(a.estimateOverFc()));
 				// PHỤ: tốc độ chi hiện tại (chỉ cho câu "cứ chi như vậy")
 				if (a.projectedEom() != null) {
 					sb.append(t(lang, "|Theo tốc độ chi hiện tại (phụ)=", "|At current rate (secondary)="))
 							.append(CmText.k1(a.projectedEom()))
-							.append(t(lang, ", so với Fluct ", ", vs Fluct ")).append(CmText.signedK(a.projectedOver()))
+							.append(t(lang, ", so với FC+Inven ", ", vs FC+Inven ")).append(CmText.signedK(a.projectedOver()))
 							.append(" (").append(CmText.signedPct1(a.projectedOverPct())).append(')')
 							.append(t(lang, ", so với FC ", ", vs FC ")).append(CmText.signedK(a.projectedOverFc()));
 				}
@@ -246,7 +246,7 @@ public class ExplainVarianceTool implements AssistantTool {
 			}
 
 			if (CostMonitoringAssessment.MODE_OVER.equals(a.mode()) && !a.closed()) {
-				sb.append(t(lang, "|Đã vượt Fluct thực tế", "|Already above Fluct"));
+				sb.append(t(lang, "|Đã vượt FC+Inven thực tế", "|Already above FC+Inven"));
 			}
 
 			sb.append('\n');
@@ -293,7 +293,7 @@ public class ExplainVarianceTool implements AssistantTool {
 				.append('\n');
 
 		sb.append("FC=").append(CmText.k1(fc))
-				.append("|Fluct=").append(CmText.k1(fluct))
+				.append("|FC+Inven=").append(CmText.k1(fluct))
 				.append("|PL=").append(CmText.k1(pl))
 				.append("|Actual=").append(CmText.k1(act))
 				.append('\n');
@@ -305,12 +305,12 @@ public class ExplainVarianceTool implements AssistantTool {
 
 		if (a.closed()) {
 			// Tháng đã kết thúc: chỉ kết quả tháng, không tiến độ / dự báo / rủi ro / kịch bản
-			sb.append(t(lang, "Đã dùng % Fluct=", "Used % of Fluct=")).append(CmText.pct0(a.pct()))
+			sb.append(t(lang, "Đã dùng % FC+Inven=", "Used % of FC+Inven=")).append(CmText.pct0(a.pct()))
 					.append(t(lang, "|Kết quả tháng=", "|Month result=")).append(CmText.monthResult(a, lang))
 					.append('\n');
 		} else {
 			// Tiến độ / dự báo / rủi ro: cùng cách tính với context
-			sb.append(t(lang, "Đã dùng % Fluct=", "Used % of Fluct=")).append(CmText.pct0(a.pct()))
+			sb.append(t(lang, "Đã dùng % FC+Inven=", "Used % of FC+Inven=")).append(CmText.pct0(a.pct()))
 					.append(t(lang, "|Tiến độ chuẩn=", "|Standard pace=")).append(CmText.pct0(a.pace()))
 					.append(t(lang, "|Tiến độ=", "|Pace=")).append(CmText.pace(a.paceStatus(), lang))
 					.append('\n');
@@ -328,7 +328,7 @@ public class ExplainVarianceTool implements AssistantTool {
 
 			String cross = CmText.estimateCrossText(chart, lang);
 			if (cross != null) {
-				sb.append(t(lang, "|Ngày dự kiến vượt Fluct (theo Estimate)=", "|Expected day to exceed Fluct (by Estimate)="))
+				sb.append(t(lang, "|Ngày dự kiến vượt FC+Inven (theo Estimate)=", "|Expected day to exceed FC+Inven (by Estimate)="))
 						.append(cross);
 			}
 			sb.append('\n');
@@ -389,7 +389,7 @@ public class ExplainVarianceTool implements AssistantTool {
 			CostMonitoringAssessment a = CostMonitoringAssessment.of(snapshot, chart);
 
 			sb.append("FC=").append(CmText.k1(chart.fcTgt()))
-					.append("|Fluct=").append(CmText.k1(a.fluct()))
+					.append("|FC+Inven=").append(CmText.k1(a.fluct()))
 					.append("|PL=").append(CmText.k1(chart.plTgt()))
 					.append("|Actual=").append(CmText.k1(a.act()))
 					.append('\n');
@@ -411,7 +411,7 @@ public class ExplainVarianceTool implements AssistantTool {
 
 				String cross = CmText.estimateCrossText(chart, lang);
 				if (cross != null) {
-					sb.append(t(lang, "|Ngày dự kiến vượt Fluct (theo Estimate)=", "|Expected day to exceed Fluct (by Estimate)="))
+					sb.append(t(lang, "|Ngày dự kiến vượt FC+Inven (theo Estimate)=", "|Expected day to exceed FC+Inven (by Estimate)="))
 							.append(cross);
 				}
 				sb.append('\n');
@@ -467,7 +467,7 @@ public class ExplainVarianceTool implements AssistantTool {
 		for (Ranked r : ranked) {
 			String part = r.div() + " " + CmText.pct1(r.a().estimatePctOfFluct());
 			if (!compact) {
-				part += " (" + CmText.signedK(r.a().estimateOver()) + t(lang, " so với Fluct, ", " vs Fluct, ")
+				part += " (" + CmText.signedK(r.a().estimateOver()) + t(lang, " so với FC+Inven, ", " vs FC+Inven, ")
 						+ CmText.signedPct1(r.a().estimateOverPct()) + "; "
 						+ CmText.signedK(r.a().estimateOverFc()) + t(lang, " so với FC)", " vs FC)");
 			}
@@ -475,8 +475,8 @@ public class ExplainVarianceTool implements AssistantTool {
 		}
 
 		sb.append(t(lang,
-						"Xếp hạng theo dự báo cuối tháng (chính) bằng % Fluct (cao → thấp)=",
-						"Ranking by month-end forecast (main) as % of Fluct (high → low)="))
+						"Xếp hạng theo dự báo cuối tháng (chính) bằng % FC+Inven (cao → thấp)=",
+						"Ranking by month-end forecast (main) as % of FC+Inven (high → low)="))
 				.append(String.join(" > ", parts))
 				.append('\n');
 	}
@@ -623,15 +623,15 @@ public class ExplainVarianceTool implements AssistantTool {
 		// Tháng đã kết thúc: không có tiến độ -> so phần còn lại với Fluct cả tháng
 		if (a.closed()) {
 			sb.append(t(lang, "Tổng khoản lớn bất thường=", "Unusual items total=")).append(k(total))
-					.append(t(lang, "|Kết quả tháng nếu bỏ khoản lớn bất thường (Act − khoản − Fluct)=",
-							"|Month result excluding unusual items (Act − items − Fluct)="))
+					.append(t(lang, "|Kết quả tháng nếu bỏ khoản lớn bất thường (Act − khoản − FC+Inven)=",
+							"|Month result excluding unusual items (Act − items − FC+Inven)="))
 					.append(CmText.signedK(subRounded(actWithout, CmText.r1(fluct)),
-							t(lang, "phần còn lại vẫn vượt Fluct", "the rest is still above Fluct"),
-							t(lang, "phần còn lại trong Fluct", "the rest is within Fluct")))
+							t(lang, "phần còn lại vẫn vượt FC+Inven", "the rest is still above FC+Inven"),
+							t(lang, "phần còn lại trong FC+Inven", "the rest is within FC+Inven")))
 					.append('\n');
 			sb.append(t(lang,
-					"Ghi chú: khoản lớn bất thường vẫn tính vào ngân sách tháng (Actual, Fluct không loại trừ).",
-					"Note: unusual items still count toward the monthly budget (Actual and Fluct do not exclude them)."))
+					"Ghi chú: khoản lớn bất thường vẫn tính vào ngân sách tháng (Actual, FC+Inven không loại trừ).",
+					"Note: unusual items still count toward the monthly budget (Actual and FC+Inven do not exclude them)."))
 					.append('\n');
 			return;
 		}
@@ -651,8 +651,8 @@ public class ExplainVarianceTool implements AssistantTool {
 				.append('\n');
 
 		sb.append(t(lang,
-				"Ghi chú: khoản lớn bất thường vẫn tính vào ngân sách tháng (Actual, Fluct, dự báo không loại trừ).",
-				"Note: unusual items still count toward the monthly budget (Actual, Fluct and forecasts do not exclude them)."))
+				"Ghi chú: khoản lớn bất thường vẫn tính vào ngân sách tháng (Actual, FC+Inven, dự báo không loại trừ).",
+				"Note: unusual items still count toward the monthly budget (Actual, FC+Inven and forecasts do not exclude them)."))
 				.append('\n');
 	}
 
@@ -720,15 +720,15 @@ public class ExplainVarianceTool implements AssistantTool {
 					.append('\n');
 
 			// Badge (% so với Fluct, khớp FE) và % so với FC = Actual / FC × 100
-			sb.append(t(lang, "Badge (% so với Fluct)=", "Badge (% of Fluct)=")).append(CmText.pct0(a.pct()))
+			sb.append(t(lang, "Badge (% so với FC+Inven)=", "Badge (% of FC+Inven)=")).append(CmText.pct0(a.pct()))
 					.append(t(lang, "|% so với FC (Actual / FC)=", "|% of FC (Actual / FC)="))
 					.append(CmText.pct0(act != null && fc != null && fc != 0 ? act / fc * 100 : null))
 					.append('\n');
 
 			// Gap = Act − Fluct = TargetCut (FC − Fluct) + OverFC (Act − FC)
-			sb.append(t(lang, "Phần vượt Fluct (Act − Fluct)=", "Over Fluct (Act − Fluct)="))
-					.append(CmText.signedK(gap, t(lang, "vượt Fluct", "above Fluct"), t(lang, "dưới Fluct", "below Fluct")))
-					.append(t(lang, "|Target bị hạ (FC − Fluct)=", "|Target cut (FC − Fluct)="))
+			sb.append(t(lang, "Phần vượt FC+Inven (Act − FC+Inven)=", "Over FC+Inven (Act − FC+Inven)="))
+					.append(CmText.signedK(gap, t(lang, "vượt FC+Inven", "above FC+Inven"), t(lang, "dưới FC+Inven", "below FC+Inven")))
+					.append(t(lang, "|Target bị hạ (FC − FC+Inven)=", "|Target cut (FC − FC+Inven)="))
 					.append(CmText.signedK(targetCut,
 							t(lang, "target bị hạ do doanh số/tồn kho", "target cut due to sales/inventory"),
 							t(lang, "target được nâng", "target raised")))
@@ -741,16 +741,16 @@ public class ExplainVarianceTool implements AssistantTool {
 
 			// Tỷ trọng do target bị hạ = (FC − Fluct) / Phần vượt Fluct × 100 (âm = target được nâng)
 			sb.append(t(lang,
-							"Tỷ trọng do target bị hạ ((FC − Fluct) / Phần vượt Fluct)=",
-							"Share due to target cut ((FC − Fluct) / Over Fluct)="))
+							"Tỷ trọng do target bị hạ ((FC − FC+Inven) / Phần vượt FC+Inven)=",
+							"Share due to target cut ((FC − FC+Inven) / Over FC+Inven)="))
 					.append(targetCutShare(targetCut, gap))
-					.append(t(lang, "|Tỷ trọng do chi vượt FC ((Act − FC) / Phần vượt Fluct)=",
-							"|Share due to spending above FC ((Act − FC) / Over Fluct)="))
+					.append(t(lang, "|Tỷ trọng do chi vượt FC ((Act − FC) / Phần vượt FC+Inven)=",
+							"|Share due to spending above FC ((Act − FC) / Over FC+Inven)="))
 					.append(targetCutShare(overFc, gap))
 					.append('\n');
 
 			coverageBase = gap;
-			coverageBaseLabel = t(lang, "so với Phần vượt Fluct", "of Over Fluct");
+			coverageBaseLabel = t(lang, "so với Phần vượt FC+Inven", "of Over FC+Inven");
 
 		} else if (CostMonitoringAssessment.MODE_CLOSED_WITHIN.equals(a.mode())) {
 
@@ -759,8 +759,8 @@ public class ExplainVarianceTool implements AssistantTool {
 					.append(t(lang, "|Kết luận chính=", "|Main cause=")).append(CmText.monthResult(a, lang))
 					.append('\n');
 
-			sb.append(t(lang, "Chênh so với Fluct (Act − Fluct)=", "Difference vs Fluct (Act − Fluct)="))
-					.append(CmText.signedK(CmText.subR1(act, fluct), t(lang, "vượt Fluct", "above Fluct"), t(lang, "dưới Fluct", "below Fluct")))
+			sb.append(t(lang, "Chênh so với FC+Inven (Act − FC+Inven)=", "Difference vs FC+Inven (Act − FC+Inven)="))
+					.append(CmText.signedK(CmText.subR1(act, fluct), t(lang, "vượt FC+Inven", "above FC+Inven"), t(lang, "dưới FC+Inven", "below FC+Inven")))
 					.append(t(lang, "|Chênh so với FC (Act − FC)=", "|Difference vs FC (Act − FC)="))
 					.append(CmText.signedK(CmText.subR1(act, fc), t(lang, "chi vượt FC", "above FC"), t(lang, "chi dưới FC", "below FC")))
 					.append(t(lang, "|Chênh so với PL=", "|Difference vs PL=")).append(diffVsPl)

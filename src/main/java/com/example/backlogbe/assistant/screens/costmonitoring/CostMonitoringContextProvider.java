@@ -133,7 +133,7 @@ public class CostMonitoringContextProvider {
 			sb.append(CostMonitoringSnapshot.divName(chart.div())).append(' ').append(chart.chart()).append(": ")
 					.append("FC=").append(CmText.k1(chart.fcTgt()))
 					.append("|PL=").append(CmText.k1(chart.plTgt()))
-					.append("|Fluct=").append(CmText.k1(a.fluct()))
+					.append("|FC+Inven=").append(CmText.k1(a.fluct()))
 					.append("|Actual=").append(CmText.k1(a.act()));
 
 			// Tháng đã kết thúc: Kết quả tháng thay cho Estimate / tiến độ / dự báo / rủi ro / kịch bản
@@ -155,7 +155,7 @@ public class CostMonitoringContextProvider {
 			// Ngày Estimate (MTD) vượt Fluct của chính ngày đó (tính sẵn; model không tự dò chuỗi ngày)
 			String cross = CmText.estimateCrossText(chart, lang);
 			if (cross != null) {
-				sb.append(t(lang, "|Ngày dự kiến vượt Fluct (theo Estimate)=", "|Expected day to exceed Fluct (by Estimate)="))
+				sb.append(t(lang, "|Ngày dự kiến vượt FC+Inven (theo Estimate)=", "|Expected day to exceed FC+Inven (by Estimate)="))
 						.append(cross);
 			}
 
@@ -220,9 +220,9 @@ public class CostMonitoringContextProvider {
 		// Tháng chỉ có target, chưa khung nào có Actual (vd 2026-03): nói thẳng để model không trả "đã có dữ liệu"
 		// (test 2026-11-12 ext-254 "Tháng 3 năm nay có dữ liệu không?" -> "Có, tháng 3/2026 đã có dữ liệu")
 		if (snapshot.response().charts().stream().allMatch(c -> c.actMtdLatest() == null)) {
-			sb.append(t(lang, "Trạng thái dữ liệu=CHƯA CÓ số chi (Actual) ở mọi khung – chỉ có target (FC / PL / Fluct); "
+			sb.append(t(lang, "Trạng thái dữ liệu=CHƯA CÓ số chi (Actual) ở mọi khung – chỉ có target (FC / PL / FC+Inven); "
 							+ "trả lời là tháng này chưa có số liệu chi phí thực tế.",
-					"Data status=NO Actual spending in any frame – targets only (FC / PL / Fluct); "
+					"Data status=NO Actual spending in any frame – targets only (FC / PL / FC+Inven); "
 							+ "answer that this month has no actual cost data yet.")).append('\n');
 		}
 
@@ -235,7 +235,7 @@ public class CostMonitoringContextProvider {
 			sb.append(CostMonitoringSnapshot.divName(chart.div())).append(' ').append(chart.chart()).append(": ")
 					.append("FC=").append(CmText.k1(chart.fcTgt()))
 					.append("|PL=").append(CmText.k1(chart.plTgt()))
-					.append("|Fluct=").append(CmText.k1(a.fluct()))
+					.append("|FC+Inven=").append(CmText.k1(a.fluct()))
 					.append("|Actual=").append(CmText.k1(a.act()))
 					.append("|Badge=").append(badgeText(a, lang));
 
@@ -340,9 +340,9 @@ public class CostMonitoringContextProvider {
 				}
 			}
 
-			sb.append(t(lang, "Kết quả tháng – vượt Fluct: ", "Month result – over Fluct: "))
+			sb.append(t(lang, "Kết quả tháng – vượt FC+Inven: ", "Month result – over FC+Inven: "))
 					.append(over.isEmpty() ? none : String.join(", ", over)).append('\n');
-			sb.append(t(lang, "Kết quả tháng – trong Fluct: ", "Month result – within Fluct: "))
+			sb.append(t(lang, "Kết quả tháng – trong FC+Inven: ", "Month result – within FC+Inven: "))
 					.append(within.isEmpty() ? none : String.join(", ", within)).append('\n');
 			return;
 		}
@@ -380,17 +380,17 @@ public class CostMonitoringContextProvider {
 			}
 		}
 
-		sb.append(t(lang, "Dự báo vượt Fluct (chính: theo PL, chưa có PL thì theo nhịp Fluct; chưa vượt thực tế): ",
-						"Forecast above Fluct (main: based on PL, Fluct pace when no PL; not yet over): "))
+		sb.append(t(lang, "Dự báo vượt FC+Inven (chính: theo PL, chưa có PL thì theo nhịp FC+Inven; chưa vượt thực tế): ",
+						"Forecast above FC+Inven (main: based on PL, FC+Inven pace when no PL; not yet over): "))
 				.append(countedList(willExceed, none, lang)).append('\n');
-		sb.append(t(lang, "Dự báo vượt FC nhưng trong Fluct (chính): ",
-						"Forecast above FC but within Fluct (main): "))
+		sb.append(t(lang, "Dự báo vượt FC nhưng trong FC+Inven (chính): ",
+						"Forecast above FC but within FC+Inven (main): "))
 				.append(countedList(estimateOverFcOnly, none, lang)).append('\n');
 		sb.append(t(lang, "Đã vượt thực tế: ", "Already over target: "))
 				.append(countedList(over, none, lang)).append('\n');
 		sb.append(t(lang,
-						"Theo tốc độ chi hiện tại (phụ, chỉ cho câu \"cứ chi như vậy\") – dự báo vượt Fluct: ",
-						"At current spending rate (secondary, only for \"at this rate\" questions) – projected above Fluct: "))
+						"Theo tốc độ chi hiện tại (phụ, chỉ cho câu \"cứ chi như vậy\") – dự báo vượt FC+Inven: ",
+						"At current spending rate (secondary, only for \"at this rate\" questions) – projected above FC+Inven: "))
 				.append(countedList(projectedOverFluct, none, lang)).append('\n');
 		sb.append(t(lang, "Cần theo dõi: ", "Needs watching: "))
 				.append(watch.isEmpty() ? none : String.join(", ", watch)).append('\n');
@@ -496,17 +496,17 @@ public class CostMonitoringContextProvider {
 	static String plTgtLine(String selectedWeek, CostPlWeeksResponse plWeeks, String lang) {
 
 		if (plWeeks.weeks().isEmpty()) {
-			return t(lang, "PL TGT: chưa có simulation tháng này", "PL TGT: no simulation this month");
+			return t(lang, "PL Simu: chưa có simulation tháng này", "PL Simu: no simulation this month");
 		}
 
 		if (selectedWeek != null) {
 			return plWeeks.weeks().contains(selectedWeek)
-					? "PL TGT: " + weekLabel(selectedWeek, lang)
-					: "PL TGT: " + weekLabel(selectedWeek, lang)
+					? "PL Simu: " + weekLabel(selectedWeek, lang)
+					: "PL Simu: " + weekLabel(selectedWeek, lang)
 					+ t(lang, " (tuần này chưa có simulation, PL trống)", " (no simulation for this week, PL empty)");
 		}
 
-		return "PL TGT: " + weekLabel(plWeeks.latestWeek(), lang)
+		return "PL Simu: " + weekLabel(plWeeks.latestWeek(), lang)
 				+ (plWeeks.latestMixed()
 						? t(lang, " (mới nhất; khung thiếu số tuần này dùng tuần cũ hơn)",
 								" (latest; charts missing this week use an older week)")

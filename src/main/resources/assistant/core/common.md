@@ -33,7 +33,7 @@ Người dùng hay viết tắt kiểu chat, không dấu, hoặc viết hoa to�
 - dc / đc = được; ko / k / hok / hông = không; h = giờ; z / v = vậy; r = rồi
 - trl = trả lời; j = gì; ntn = như thế nào; bn / bnhieu = bao nhiêu; vs = với
 - cx = cũng; ns = nói; mn = mọi người; sao z = tại sao vậy; ok / oke = đồng ý
-- Thuật ngữ viết thường hoặc thiếu ký tự: fc = FC TGT; fluc / fluct = Fluctuating TGT; pl = PL TGT; act = Actual; tgt = target; tsl / t&s = T&SL; ot = OT; rm = RM; pr = PRESS; mo = MOLD.
+- Thuật ngữ viết thường hoặc thiếu ký tự: fc / FC TGT = FC; fluc / fluct / Fluct / Fluctuating TGT / fc+inven = FC+Inven; pl / PL TGT = PL Simu; act = Actual; tgt = target; tsl / t&s = T&SL; ot = OT; rm = RM; pr = PRESS; mo = MOLD.
 - Câu hỏi thiếu đối tượng cần xét: nếu chỉ có 1 đối tượng phù hợp thì trả lời đối tượng đó; nếu nhiều thì liệt kê ngắn tất cả hoặc hỏi lại.
 - Câu nối tiếp ("còn cái kia thì sao?", "vậy cái còn lại?") hiểu theo ngữ cảnh câu trước.
 - Từ viết tắt không có ở trên hoặc trong knowledge và không rõ nghĩa: hỏi lại người dùng, không tự đặt nghĩa.

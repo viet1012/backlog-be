@@ -310,11 +310,11 @@ public class CostMonitoringRangeAnswers {
 
 		StringBuilder sb = new StringBuilder("_");
 		if (compact) {
-			sb.append(t(lang, "% = Actual / Fluct của từng tháng", "% = Actual / Fluct per month"));
+			sb.append(t(lang, "% = Actual / FC+Inven của từng tháng", "% = Actual / FC+Inven per month"));
 			// Chỉ nhắc tháng đang chạy khi khoảng có tháng đó (test 0758 ext-239: khoảng 08–10 vẫn ghi "tháng đang chạy")
 			if (data.openMonth() != null) {
-				sb.append(t(lang, "; tháng đang chạy: dự báo cuối tháng / Fluct (dự báo chính như màn hình)",
-						"; running month: month-end forecast / Fluct (main forecast as on screen)"));
+				sb.append(t(lang, "; tháng đang chạy: dự báo cuối tháng / FC+Inven (dự báo chính như màn hình)",
+						"; running month: month-end forecast / FC+Inven (main forecast as on screen)"));
 			}
 			sb.append(". ");
 		}
@@ -323,7 +323,7 @@ public class CostMonitoringRangeAnswers {
 					"No data (no Actual on screen): " + join(data.missing()) + ". "));
 		}
 		boolean hasOt = data.rows().keySet().stream().anyMatch(fr -> "OT".equals(fr.cost()));
-		sb.append(t(lang, "Target (Fluct) tính theo từng tháng", "Targets (Fluct) are per month"))
+		sb.append(t(lang, "Target (FC+Inven) tính theo từng tháng", "Targets (FC+Inven) are per month"))
 				.append(hasOt
 						? t(lang, "; OT là số nạp từ file Daily Cost monitoring (tháng chưa nạp ghi \"chưa có số\").",
 						"; OT comes from the Daily Cost monitoring file (months not loaded show \"no data\").")
@@ -357,20 +357,20 @@ public class CostMonitoringRangeAnswers {
 			if (c.open()) {
 				sb.append(t(lang, " (đến ngày " + c.d() + ")", " (to day " + c.d() + ")"));
 			}
-			sb.append(": Actual ").append(CmText.k1(c.act())).append(" / Fluct ").append(CmText.k1(c.fluct()));
+			sb.append(": Actual ").append(CmText.k1(c.act())).append(" / FC+Inven ").append(CmText.k1(c.fluct()));
 			if (c.open()) {
 				if (c.est() == null) {
 					sb.append(t(lang, "; chưa có dự báo", "; no forecast yet"));
 				} else {
 					sb.append(t(lang, "; dự báo cuối tháng ", "; month-end forecast ")).append(CmText.k1(c.est()))
-							.append(" (").append(CmText.pct1(c.pct())).append(" Fluct) – ")
+							.append(" (").append(CmText.pct1(c.pct())).append(" FC+Inven) – ")
 							.append(c.exceeds() ? t(lang, "dự báo vượt ", "forecast above ") + CmText.signedK(c.over())
-									: t(lang, "dự báo trong Fluct (", "forecast within Fluct (") + CmText.signedK(c.over()) + ")");
+									: t(lang, "dự báo trong FC+Inven (", "forecast within FC+Inven (") + CmText.signedK(c.over()) + ")");
 				}
 			} else {
 				sb.append(" (").append(CmText.pct1(c.pct())).append(") – ")
-						.append(c.exceeds() ? t(lang, "vượt Fluct ", "above Fluct ") + CmText.signedK(c.over())
-								: t(lang, "trong Fluct (", "within Fluct (") + CmText.signedK(c.over()) + ")");
+						.append(c.exceeds() ? t(lang, "vượt FC+Inven ", "above FC+Inven ") + CmText.signedK(c.over())
+								: t(lang, "trong FC+Inven (", "within FC+Inven (") + CmText.signedK(c.over()) + ")");
 			}
 			sb.append('\n');
 		}
@@ -381,7 +381,7 @@ public class CostMonitoringRangeAnswers {
 			double fluct = CmText.r1(closed.stream().mapToDouble(Cell::fluct).sum());
 			sb.append(t(lang, "- Cộng " + closed.size() + " tháng đã kết thúc: Actual ",
 							"- Total of " + closed.size() + " closed months: Actual ")).append(CmText.k1(act))
-					.append(" / Fluct ").append(CmText.k1(fluct));
+					.append(" / FC+Inven ").append(CmText.k1(fluct));
 			if (fluct > 0) {
 				sb.append(" (").append(CmText.pct1(CmText.r1(act / fluct * 100))).append(", ")
 						.append(CmText.signedK(CmText.subR1(act, fluct))).append(')');
@@ -413,8 +413,8 @@ public class CostMonitoringRangeAnswers {
 		long over = cells.stream().filter(Cell::exceeds).count();
 
 		sb.append("- **").append(name).append("**: ").append(String.join(" · ", parts))
-				.append(" – ").append(over == 0 ? t(lang, "không tháng nào vượt Fluct", "no month above Fluct")
-						: t(lang, "vượt Fluct " + over + "/" + cells.size() + " tháng", "above Fluct in " + over + "/" + cells.size() + " months"))
+				.append(" – ").append(over == 0 ? t(lang, "không tháng nào vượt FC+Inven", "no month above FC+Inven")
+						: t(lang, "vượt FC+Inven " + over + "/" + cells.size() + " tháng", "above FC+Inven in " + over + "/" + cells.size() + " months"))
 				.append('\n');
 	}
 
@@ -473,28 +473,28 @@ public class CostMonitoringRangeAnswers {
 		List<String> out = new ArrayList<>();
 
 		if (!repeat.isEmpty()) {
-			out.add(t(lang, "**Vượt Fluct lặp lại**: " + String.join(", ", repeat)
+			out.add(t(lang, "**Vượt FC+Inven lặp lại**: " + String.join(", ", repeat)
 							+ " – không phải biến động 1 lần, nên rà định mức sử dụng / target.",
-					"**Repeatedly above Fluct**: " + String.join(", ", repeat)
+					"**Repeatedly above FC+Inven**: " + String.join(", ", repeat)
 							+ " – not a one-off, review usage norms / target."));
 		}
 		if (!rising.isEmpty()) {
-			out.add(t(lang, "**% Fluct tăng dần**: " + String.join(", ", rising) + " – nên theo dõi sớm.",
-					"**% of Fluct rising**: " + String.join(", ", rising) + " – watch early."));
+			out.add(t(lang, "**% FC+Inven tăng dần**: " + String.join(", ", rising) + " – nên theo dõi sớm.",
+					"**% of FC+Inven rising**: " + String.join(", ", rising) + " – watch early."));
 		}
 		if (!falling.isEmpty()) {
 			out.add(t(lang, "Giảm dần: " + String.join(", ", falling) + ".",
 					"Falling: " + String.join(", ", falling) + "."));
 		}
 		if (out.isEmpty()) {
-			out.add(t(lang, "Không khung nào vượt Fluct lặp lại hay tăng đều trong khoảng – chi phí tương đối ổn định.",
-					"No frame is repeatedly above Fluct or steadily rising in the range – costs are fairly stable."));
+			out.add(t(lang, "Không khung nào vượt FC+Inven lặp lại hay tăng đều trong khoảng – chi phí tương đối ổn định.",
+					"No frame is repeatedly above FC+Inven or steadily rising in the range – costs are fairly stable."));
 		}
 		if (worst != null && table.size() > 1) {
 			// Ghi rõ cơ sở (test 0758 ext-239: "120.4%" không rõ là cộng 3 tháng)
-			out.add(t(lang, "Khung tỷ lệ cao nhất (Σ Actual / Σ Fluct các tháng đã kết thúc): **" + worst + "** ("
-							+ CmText.pct1(worstPct) + " Fluct).",
-					"Highest ratio (Σ Actual / Σ Fluct of closed months): **" + worst + "** (" + CmText.pct1(worstPct) + " of Fluct)."));
+			out.add(t(lang, "Khung tỷ lệ cao nhất (Σ Actual / Σ FC+Inven các tháng đã kết thúc): **" + worst + "** ("
+							+ CmText.pct1(worstPct) + " FC+Inven).",
+					"Highest ratio (Σ Actual / Σ FC+Inven of closed months): **" + worst + "** (" + CmText.pct1(worstPct) + " of FC+Inven)."));
 		}
 
 		return out;
@@ -568,17 +568,17 @@ public class CostMonitoringRangeAnswers {
 			Double dAct = CmText.subR1(b.act(), a.act());
 			Double dFluct = CmText.subR1(b.fluct(), a.fluct());
 			out.add("**" + name + "** " + a.month() + " → " + b.month() + ": Actual " + CmText.k1(a.act()) + " → " + CmText.k1(b.act())
-					+ " (" + CmText.signedK(dAct) + "); Fluct " + CmText.k1(a.fluct()) + " → " + CmText.k1(b.fluct())
+					+ " (" + CmText.signedK(dAct) + "); FC+Inven " + CmText.k1(a.fluct()) + " → " + CmText.k1(b.fluct())
 					+ " (" + CmText.signedK(dFluct)
 					+ (dFluct == null || dFluct == 0 ? "" : dFluct < 0 ? t(lang, ", target bị hạ", ", target cut") : t(lang, ", target được nâng", ", target raised"))
-					+ "); % Fluct " + CmText.pct1(a.pct()) + " → " + CmText.pct1(b.pct()) + " → " + cause(dAct, dFluct, lang));
+					+ "); % FC+Inven " + CmText.pct1(a.pct()) + " → " + CmText.pct1(b.pct()) + " → " + cause(dAct, dFluct, lang));
 			String items = itemDrivers(fr, a.month(), b.month(), lang);
 			if (items != null) {
 				out.add(items);
 			}
 		} else if (closed.size() == 1 && open != null) {
 			Cell a = closed.get(0);
-			out.add("**" + name + "**: " + a.month() + " " + CmText.pct1(a.pct()) + " Fluct → " + open.month()
+			out.add("**" + name + "**: " + a.month() + " " + CmText.pct1(a.pct()) + " FC+Inven → " + open.month()
 					+ t(lang, " dự báo ", " forecast ") + CmText.pct1(open.pct())
 					+ t(lang, " (chưa đủ 2 tháng đã kết thúc để tách phần do chi và do target)",
 					" (fewer than 2 closed months, spending and target effects not separated)"));
@@ -590,9 +590,9 @@ public class CostMonitoringRangeAnswers {
 		if (open != null && open.est() != null) {
 			out.add("**" + name + "** " + open.month() + t(lang, " (đến ngày " + open.d() + "): dự báo cuối tháng ",
 					" (to day " + open.d() + "): month-end forecast ") + CmText.k1(open.est()) + " (" + CmText.pct1(open.pct())
-					+ " Fluct) – " + (open.exceeds()
+					+ " FC+Inven) – " + (open.exceeds()
 					? t(lang, "dự báo vượt ", "forecast above ") + CmText.signedK(open.over())
-					: t(lang, "dự báo trong Fluct (", "forecast within Fluct (") + CmText.signedK(open.over()) + ")")
+					: t(lang, "dự báo trong FC+Inven (", "forecast within FC+Inven (") + CmText.signedK(open.over()) + ")")
 					+ t(lang, "; Actual chưa đủ tháng nên không so trực tiếp với các tháng trước.",
 					"; Actual is month-to-date, not compared directly with earlier months."));
 		}
@@ -607,14 +607,14 @@ public class CostMonitoringRangeAnswers {
 			return t(lang, "thiếu số để tách yếu tố", "missing numbers to separate drivers");
 		}
 		if (dAct > 0 && dFluct < 0) {
-			return t(lang, "**chi tăng và target bị hạ** cùng đẩy % Fluct lên", "**spending up and target cut** both push % of Fluct up");
+			return t(lang, "**chi tăng và target bị hạ** cùng đẩy % FC+Inven lên", "**spending up and target cut** both push % of FC+Inven up");
 		}
 		if (dAct > 0) {
 			return t(lang, "chủ yếu do **chi tăng**" + (dFluct > 0 ? " (target được nâng nhưng không bù đủ)" : ""),
 					"mainly **higher spending**" + (dFluct > 0 ? " (target raised but not enough)" : ""));
 		}
 		if (dFluct < 0) {
-			return t(lang, "chi không tăng; % Fluct đổi chủ yếu do **target bị hạ**", "spending did not rise; % of Fluct moved mainly due to a **target cut**");
+			return t(lang, "chi không tăng; % FC+Inven đổi chủ yếu do **target bị hạ**", "spending did not rise; % of FC+Inven moved mainly due to a **target cut**");
 		}
 		return t(lang, "chi không tăng và target không bị hạ", "spending did not rise and the target was not cut");
 	}

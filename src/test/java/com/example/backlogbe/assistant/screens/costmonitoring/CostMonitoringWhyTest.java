@@ -57,14 +57,14 @@ class CostMonitoringWhyTest {
 		String text = g.directAnswer();
 		System.out.println(text);
 
-		assertTrue(text.contains("dự báo cuối tháng vượt **+58.3 K$** = **+41.0 K$** do target bị hạ (Fluct thấp hơn FC) + **+17.3 K$** do dự báo vượt chính FC."), text);
-		assertTrue(text.contains("- Cách biết: dự báo 525.5 K$ = Actual 332.8 K$ + 192.7 K$ cho 12 ngày còn lại (phân bổ PL TGT"), text);
-		assertTrue(text.contains("ngân sách còn lại trong Fluct chỉ 134.4 K$ → thiếu +58.3 K$"), text);
+		assertTrue(text.contains("dự báo cuối tháng vượt **+58.3 K$** = **+41.0 K$** do target bị hạ (FC+Inven thấp hơn FC) + **+17.3 K$** do dự báo vượt chính FC."), text);
+		assertTrue(text.contains("- Cách biết: dự báo 525.5 K$ = Actual 332.8 K$ + 192.7 K$ cho 12 ngày còn lại (phân bổ PL Simu"), text);
+		assertTrue(text.contains("ngân sách còn lại trong FC+Inven chỉ 134.4 K$ → thiếu +58.3 K$"), text);
 		assertTrue(text.contains("- Tốc độ chi đến ngày 18: so với tiến độ FC (508.2 × 18/30 = 304.9) nhanh hơn +27.9 K$"), text);
-		assertTrue(text.contains("so với tiến độ Fluct (467.2 × 18/30 = 280.3) nhanh hơn +52.5 K$"), text);
+		assertTrue(text.contains("so với tiến độ FC+Inven (467.2 × 18/30 = 280.3) nhanh hơn +52.5 K$"), text);
 		assertFalse(text.contains("nguyên nhân chính"), text);
 		// target hạ đã nêu ở câu đầu -> không lặp dòng "Fluct thấp hơn FC"
-		assertFalse(text.contains("- Fluct thấp hơn FC"), text);
+		assertFalse(text.contains("- FC+Inven thấp hơn FC"), text);
 		assertTrue(text.endsWith("_Số liệu tháng 2026-11; RM actual đến ngày 18 (dữ liệu chung đến ngày 19)._"), text);
 
 		// Thẻ tóm tắt: chip tách nguyên nhân + cầu nối Fluct → FC → Dự báo
@@ -74,7 +74,7 @@ class CostMonitoringWhyTest {
 		assertNotNull(card);
 		assertEquals(AssistantCard.OVER, card.tone());
 		assertEquals("PRESS RM", card.title());
-		assertEquals("Dự báo cuối tháng vượt Fluct **+58.3 K$**", card.headline());
+		assertEquals("Dự báo cuối tháng vượt FC+Inven **+58.3 K$**", card.headline());
 		assertEquals(List.of("Target bị hạ", "Vượt FC", "Đang chi"), card.chips().stream().map(AssistantCard.Chip::label).toList());
 		assertEquals("+41.0 K$", card.chips().get(0).value());
 		assertEquals("+17.3 K$", card.chips().get(1).value());

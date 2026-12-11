@@ -756,10 +756,10 @@ public class CostMonitoringLookupAnswers {
 
 			if (fluctDay != null) {
 				// Vượt / không: số gốc (exceeds, giống FE); số chênh hiển thị từ số làm tròn 1 chữ số
-				line += t(lang, "; Fluct ngày đó ", "; Fluct that day ") + k1(fluctDay)
+				line += t(lang, "; FC+Inven ngày đó ", "; FC+Inven that day ") + k1(fluctDay)
 						+ (CostMonitoringAssessment.exceeds(est, fluctDay)
-						? t(lang, " → vượt Fluct ", " → over Fluct ") + CmText.signedK(CmText.subR1(est, fluctDay))
-						: t(lang, " → trong Fluct, còn dư ", " → within Fluct, ") + k1(CmText.subR1(fluctDay, est))
+						? t(lang, " → vượt FC+Inven ", " → over FC+Inven ") + CmText.signedK(CmText.subR1(est, fluctDay))
+						: t(lang, " → trong FC+Inven, còn dư ", " → within FC+Inven, ") + k1(CmText.subR1(fluctDay, est))
 						+ t(lang, "", " left"));
 			}
 
@@ -773,7 +773,7 @@ public class CostMonitoringLookupAnswers {
 
 		return new Answer(sb.toString(),
 				List.of(t(lang, "Hôm qua có gì bất thường không?", "Anything unusual yesterday?"),
-						t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?")));
+						t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?")));
 	}
 
 	/*
@@ -804,19 +804,19 @@ public class CostMonitoringLookupAnswers {
 			}
 
 			if (a.alreadyOver()) {
-				rows.add(new Row(0, null, name, t(lang, "**đã vượt Fluct thực tế**: Actual ", "**already above Fluct**: Actual ")
-						+ k1(a.act()) + t(lang, ", vượt Fluct ", ", over Fluct ") + CmText.signedK(CmText.subR1(a.act(), a.fluct()))));
+				rows.add(new Row(0, null, name, t(lang, "**đã vượt FC+Inven thực tế**: Actual ", "**already above FC+Inven**: Actual ")
+						+ k1(a.act()) + t(lang, ", vượt FC+Inven ", ", over FC+Inven ") + CmText.signedK(CmText.subR1(a.act(), a.fluct()))));
 				continue;
 			}
 
 			LocalDate cross = CostMonitoringSnapshot.estimateCrossDay(chart);
 
 			if (cross != null) {
-				rows.add(new Row(1, cross, name, t(lang, "dự kiến vượt Fluct từ **", "expected to exceed Fluct from **")
+				rows.add(new Row(1, cross, name, t(lang, "dự kiến vượt FC+Inven từ **", "expected to exceed FC+Inven from **")
 						+ dayLabel(cross, lang) + "**" + CmText.staleCrossNote(chart, cross, lang) + "; " + CmText.estimateBrief(a, lang)));
 			} else if (chart.estMonthEnd() != null) {
-				rows.add(new Row(2, null, name, t(lang, "dự kiến **không vượt** Fluct trong tháng; ",
-						"expected **not to exceed** Fluct this month; ") + CmText.estimateBrief(a, lang)));
+				rows.add(new Row(2, null, name, t(lang, "dự kiến **không vượt** FC+Inven trong tháng; ",
+						"expected **not to exceed** FC+Inven this month; ") + CmText.estimateBrief(a, lang)));
 			} else {
 				rows.add(new Row(3, null, name, t(lang, "chưa có Estimate", "no Estimate yet")));
 			}
@@ -837,9 +837,9 @@ public class CostMonitoringLookupAnswers {
 		} else {
 			long expected = rows.stream().filter(r -> r.group() == 1).count();
 			long over = rows.stream().filter(r -> r.group() == 0).count();
-			sb.append(t(lang, "Theo đường Estimate, **" + expected + "/" + rows.size() + "** khung dự kiến vượt Fluct trong tháng",
-							"By the Estimate line, **" + expected + "/" + rows.size() + "** frame(s) are expected to exceed Fluct this month"))
-					.append(over > 0 ? t(lang, ", " + over + " khung đã vượt thực tế", ", " + over + " already above Fluct") : "")
+			sb.append(t(lang, "Theo đường Estimate, **" + expected + "/" + rows.size() + "** khung dự kiến vượt FC+Inven trong tháng",
+							"By the Estimate line, **" + expected + "/" + rows.size() + "** frame(s) are expected to exceed FC+Inven this month"))
+					.append(over > 0 ? t(lang, ", " + over + " khung đã vượt thực tế", ", " + over + " already above FC+Inven") : "")
 					.append(":\n");
 			for (Row r : rows) {
 				sb.append("- **").append(r.name()).append("**: ").append(r.text()).append('\n');
@@ -847,15 +847,15 @@ public class CostMonitoringLookupAnswers {
 		}
 
 		sb.append('\n').append(t(lang,
-				"_Ngày dự kiến vượt = ngày đầu tiên Estimate (MTD) vượt Fluct của chính ngày đó (Estimate theo PL; chưa có PL thì theo FC). ",
-				"_Expected day = first day the Estimate (MTD) exceeds that day's Fluct (Estimate based on PL; FC when no PL). "))
+				"_Ngày dự kiến vượt = ngày đầu tiên Estimate (MTD) vượt FC+Inven của chính ngày đó (Estimate theo PL; chưa có PL thì theo FC). ",
+				"_Expected day = first day the Estimate (MTD) exceeds that day's FC+Inven (Estimate based on PL; FC when no PL). "))
 				.append(footer(snapshot, lang).substring(1));
 
 		Row first = rows.get(0);
 		List<String> suggestions = first.group() <= 1
 				? List.of(t(lang, "Vì sao " + first.name() + " dự báo vượt?", "Why is " + first.name() + " forecast to exceed?"),
 				t(lang, "Ngân sách còn lại mỗi ngày của " + first.name(), "Remaining daily budget of " + first.name()))
-				: List.of(t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?"));
+				: List.of(t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?"));
 
 		return new Answer(sb.toString().trim(), suggestions);
 	}
@@ -895,14 +895,14 @@ public class CostMonitoringLookupAnswers {
 							" (loaded from the Daily Cost monitoring file, may lag T&SL)"))
 					.append("\n\n");
 		} else {
-			sb.append(t(lang, "- OT: chưa có Actual (chưa nạp số OT, chỉ có FC / Fluct)",
-					"- OT: no Actual (OT figures not loaded yet, FC / Fluct only)")).append("\n\n");
+			sb.append(t(lang, "- OT: chưa có Actual (chưa nạp số OT, chỉ có FC / FC+Inven)",
+					"- OT: no Actual (OT figures not loaded yet, FC / FC+Inven only)")).append("\n\n");
 		}
 		sb.append(t(lang, "_Màn hình không có thông tin giờ cập nhật cụ thể._", "_The screen has no exact update time._"));
 
 		return new Answer(sb.toString(),
 				List.of(t(lang, "Hôm qua có gì bất thường không?", "Anything unusual yesterday?"),
-						t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?")));
+						t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?")));
 	}
 
 	// "Estimate là gì": định nghĩa cố định (khớp sp_CostMonitoringChart Est_MTD)
@@ -910,18 +910,18 @@ public class CostMonitoringLookupAnswers {
 		return new Answer(t(lang,
 				"**Estimate (MTD)** (đường nét đứt trên chart) là chi phí cộng dồn **dự kiến** đến từng ngày:\n"
 						+ "- Bắt đầu từ Actual của ngày có số mới nhất (tại ngày đó Estimate = Actual).\n"
-						+ "- Các ngày sau cộng thêm PL TGT phân bổ theo ngày làm việc của nhà máy (ngày nghỉ không cộng); "
-						+ "chưa có PL thì dùng FC TGT (ghi \"theo FC\").\n"
-						+ "- Estimate ngày cuối tháng là dự báo cuối tháng chính, so với Fluct để biết dự báo vượt / trong Fluct.\n"
+						+ "- Các ngày sau cộng thêm PL Simu phân bổ theo ngày làm việc của nhà máy (ngày nghỉ không cộng); "
+						+ "chưa có PL thì dùng FC (ghi \"theo FC\").\n"
+						+ "- Estimate ngày cuối tháng là dự báo cuối tháng chính, so với FC+Inven để biết dự báo vượt / trong FC+Inven.\n"
 						+ "- Khung chưa có Actual (vd OT tháng chưa nạp số) thì không có Estimate.",
 				"**Estimate (MTD)** (dashed line on the chart) is the **expected** cumulative cost up to each day:\n"
 						+ "- It starts from the Actual of the latest day with data (on that day Estimate = Actual).\n"
-						+ "- Later days add PL TGT spread over factory working days (holidays add nothing); "
-						+ "without PL it uses FC TGT (\"based on FC\").\n"
-						+ "- The month-end Estimate is the main month-end forecast, compared with Fluct to tell over / within.\n"
+						+ "- Later days add PL Simu spread over factory working days (holidays add nothing); "
+						+ "without PL it uses FC (\"based on FC\").\n"
+						+ "- The month-end Estimate is the main month-end forecast, compared with FC+Inven to tell over / within.\n"
 						+ "- Frames without Actual (e.g. OT before its figures are loaded) have no Estimate."),
-				List.of(t(lang, "Khi nào có khung vượt Fluct?", "When will any frame exceed Fluct?"),
-						t(lang, "Fluct là gì?", "What is Fluct?")));
+				List.of(t(lang, "Khi nào có khung vượt FC+Inven?", "When will any frame exceed FC+Inven?"),
+						t(lang, "FC+Inven là gì?", "What is FC+Inven?")));
 	}
 
 	// Tháng đang xem có Actual OT ở ít nhất 1 bộ phận (đã nạp file Daily Cost monitoring)
@@ -934,11 +934,11 @@ public class CostMonitoringLookupAnswers {
 	// OT tháng này chưa nạp: chỉ có FC / Fluct
 	private static Answer otNoData(String lang) {
 		return new Answer(t(lang,
-				"Khung **OT** tháng này chưa có Actual (chưa nạp số OT, chỉ có FC / Fluct), nên chưa có số chi theo ngày, "
+				"Khung **OT** tháng này chưa có Actual (chưa nạp số OT, chỉ có FC / FC+Inven), nên chưa có số chi theo ngày, "
 						+ "đường Estimate hay ngày dự kiến vượt.",
-				"**OT** frames have no Actual this month (OT figures not loaded yet, FC / Fluct only), so there is no daily "
+				"**OT** frames have no Actual this month (OT figures not loaded yet, FC / FC+Inven only), so there is no daily "
 						+ "spending, Estimate line or expected day to exceed yet."),
-				List.of(t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?")));
+				List.of(t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?")));
 	}
 
 	// Câu hỏi chỉ về OT (câu hỏi / ô drawer)
@@ -1742,7 +1742,7 @@ public class CostMonitoringLookupAnswers {
 
 		StringBuilder sb = new StringBuilder();
 
-		sb.append(t(lang, "Để cuối tháng không vượt **Fluct** (target), còn ", "To stay within **Fluct** (target) by month-end, "))
+		sb.append(t(lang, "Để cuối tháng không vượt **FC+Inven** (target), còn ", "To stay within **FC+Inven** (target) by month-end, "))
 				.append(remainingDays).append(t(lang, " ngày", " days left"));
 		if (workDays != null) {
 			sb.append(" (").append(qty(workDays)).append(t(lang, " ngày nhà máy làm việc)", " factory working days)"));
@@ -1773,7 +1773,7 @@ public class CostMonitoringLookupAnswers {
 			lines++;
 
 			if (left <= 0) {
-				sb.append(t(lang, "đã vượt Fluct ", "already above Fluct by ")).append(CmText.signedK(-left))
+				sb.append(t(lang, "đã vượt FC+Inven ", "already above FC+Inven by ")).append(CmText.signedK(-left))
 						.append(t(lang, " → không còn ngân sách", " → no budget left")).append('\n');
 				continue;
 			}
@@ -1823,7 +1823,7 @@ public class CostMonitoringLookupAnswers {
 		}
 
 		sb.append('\n').append('_')
-				.append(t(lang, "Ngân sách/ngày = (Fluct − Actual) / ngày còn lại; ", "Budget/day = (Fluct − Actual) / days left; "))
+				.append(t(lang, "Ngân sách/ngày = (FC+Inven − Actual) / ngày còn lại; ", "Budget/day = (FC+Inven − Actual) / days left; "))
 				.append(workDays != null
 						? t(lang, "ngày làm việc theo lịch nhà máy (WD_All). ", "working days from the factory calendar (WD_All). ")
 						: t(lang, "chưa có lịch ngày nghỉ nên chỉ tính ngày lịch. ", "no holiday calendar, calendar days only. "))
@@ -1995,11 +1995,11 @@ public class CostMonitoringLookupAnswers {
 				: t(lang, "Có " + spikes.size() + " khung chi đột biến", spikes.size() + " frame(s) with a spending spike");
 		sb.append("**").append(spikePart);
 		if (overSorted.isEmpty()) {
-			sb.append(t(lang, "**, các khung đều dự báo trong Fluct.", "**, all frames forecast within Fluct."));
+			sb.append(t(lang, "**, các khung đều dự báo trong FC+Inven.", "**, all frames forecast within FC+Inven."));
 		} else {
 			sb.append(spikes.isEmpty() ? t(lang, ", nhưng ", ", but ") : t(lang, " và ", " and "))
 					.append(overSorted.size()).append('/').append(forecastFrames)
-					.append(t(lang, " khung đang dự báo vượt Fluct**", " frames are forecast above Fluct**"));
+					.append(t(lang, " khung đang dự báo vượt FC+Inven**", " frames are forecast above FC+Inven**"));
 			// Khớp dòng ⚠: nói rõ bao nhiêu khung trong số đó là dữ liệu cũ
 			if (!overStale.isEmpty()) {
 				String costs = String.join(", ", overStale.stream().map(CostMonitoringFocus::cost).distinct().toList());
@@ -2041,13 +2041,13 @@ public class CostMonitoringLookupAnswers {
 
 		// 3. Khung dự báo vượt nặng nhất (dữ liệu mới; khung dữ liệu cũ nêu ở dòng ⚠)
 		if (!overFresh.isEmpty()) {
-			sb.append(t(lang, "**Dự báo vượt Fluct nhiều nhất (theo K$):**", "**Largest forecast overrun vs Fluct (K$):**")).append('\n');
+			sb.append(t(lang, "**Dự báo vượt FC+Inven nhiều nhất (theo K$):**", "**Largest forecast overrun vs FC+Inven (K$):**")).append('\n');
 			for (CostMonitoringFocus fr : overFresh.stream().limit(TOP_OVER).toList()) {
 				CostMonitoringAssessment a = assessments.get(fr);
 				sb.append("- **").append(fr.div()).append(' ').append(fr.cost()).append("**: ")
 						.append(t(lang, "vượt **", "above by **")).append(CmText.signedK(a.estimateOver())).append("** (")
 						.append(t(lang, "cuối tháng khoảng ", "month-end about ")).append(k1(a.estimateEom()))
-						.append(", ").append(CmText.pct1(a.estimatePctOfFluct())).append(" Fluct)\n");
+						.append(", ").append(CmText.pct1(a.estimatePctOfFluct())).append(" FC+Inven)\n");
 			}
 			if (overFresh.size() > TOP_OVER) {
 				sb.append(t(lang, "- _… và " + (overFresh.size() - TOP_OVER) + " khung khác (xem biểu đồ bên dưới)._",
@@ -2065,10 +2065,10 @@ public class CostMonitoringLookupAnswers {
 			sb.append(t(lang,
 					"⚠ **" + cost + "** mới cập nhật đến " + dayLabel(day, lang) + ", chậm " + lag + " ngày so với dữ liệu mới nhất – "
 							+ (staleOver.isEmpty() ? "dự báo " + cost + " kém tin cậy hơn."
-							: "dự báo " + cost + " vượt Fluct (" + String.join(", ", staleOver) + ") kém tin cậy hơn, cần chờ số mới."),
+							: "dự báo " + cost + " vượt FC+Inven (" + String.join(", ", staleOver) + ") kém tin cậy hơn, cần chờ số mới."),
 					"⚠ **" + cost + "** is only updated to " + dayLabel(day, lang) + ", " + lag + " days behind the latest data – "
 							+ (staleOver.isEmpty() ? "the " + cost + " forecast is less reliable."
-							: "the " + cost + " forecast above Fluct (" + String.join(", ", staleOver) + ") is less reliable; wait for new data.")))
+							: "the " + cost + " forecast above FC+Inven (" + String.join(", ", staleOver) + ") is less reliable; wait for new data.")))
 					.append("\n\n");
 		}
 
@@ -2223,7 +2223,7 @@ public class CostMonitoringLookupAnswers {
 				if (firstNamed == null) {
 					firstNamed = name;
 				}
-				sb.append("- ").append(name).append(": Fluct ").append(k1(fluct)).append(t(lang, " so với FC ", " vs FC "))
+				sb.append("- ").append(name).append(": FC+Inven ").append(k1(fluct)).append(t(lang, " so với FC ", " vs FC "))
 						.append(k1(fc)).append(" → ").append(CmText.signedK(vsFc)).append(" (")
 						.append(vsFc == null || Math.round(vsFc * 10) == 0 ? t(lang, "bằng FC", "equal to FC")
 								: vsFc > 0 ? t(lang, "target **được nâng**", "target **raised**")
@@ -2258,10 +2258,10 @@ public class CostMonitoringLookupAnswers {
 		}
 
 		sb.append('_').append(t(lang,
-				"Fluct = FC × (1 + Ratio): Ratio dương → target được nâng so với FC, Ratio âm → bị hạ. Ratio giảm trong tháng làm "
-						+ "Fluct thấp dần nhưng vẫn cao hơn FC nếu Ratio còn dương. Chưa có dữ liệu doanh số / tồn kho chi tiết "
+				"FC+Inven = FC × (1 + Ratio): Ratio dương → target được nâng so với FC, Ratio âm → bị hạ. Ratio giảm trong tháng làm "
+						+ "FC+Inven thấp dần nhưng vẫn cao hơn FC nếu Ratio còn dương. Chưa có dữ liệu doanh số / tồn kho chi tiết "
 						+ "nên chưa tách được Ratio đổi do doanh số hay tồn kho.",
-				"Fluct = FC × (1 + Ratio): positive ratio → target raised vs FC, negative → cut. A falling ratio lowers Fluct "
+				"FC+Inven = FC × (1 + Ratio): positive ratio → target raised vs FC, negative → cut. A falling ratio lowers FC+Inven "
 						+ "but it stays above FC while the ratio is positive. No detailed sales / inventory data to split the cause."))
 				.append('_');
 
@@ -2308,7 +2308,7 @@ public class CostMonitoringLookupAnswers {
 			}
 			sb.append(single ? "**" + name + "**" : "- **" + name + "**")
 					.append(t(lang, " – thực tế đến nay: Actual ", " – actual to date: Actual ")).append(k1(a.act()))
-					.append("; ").append(CmText.versus("Fluct", CmText.subR1(a.act(), a.fluct()), null, lang));
+					.append("; ").append(CmText.versus("FC+Inven", CmText.subR1(a.act(), a.fluct()), null, lang));
 			if (a.fc() != null) {
 				sb.append("; ").append(CmText.versus("FC", CmText.subR1(a.act(), a.fc()), null, lang));
 			}
@@ -2318,7 +2318,7 @@ public class CostMonitoringLookupAnswers {
 			// Chưa vượt thực tế nhưng dự báo vượt: ngày dự kiến vượt (1303 ext-109)
 			String cross = overFluct || !a.estimateWillExceed() ? null : CmText.estimateCrossText(chart, lang);
 			if (cross != null) {
-				sb.append(t(lang, "; dự kiến vượt Fluct từ ", "; expected to exceed Fluct from ")).append(cross);
+				sb.append(t(lang, "; dự kiến vượt FC+Inven từ ", "; expected to exceed FC+Inven from ")).append(cross);
 			}
 			sb.append('\n');
 		}
@@ -2330,10 +2330,10 @@ public class CostMonitoringLookupAnswers {
 		// Nhiều khung: câu kết luận trước danh sách (1303 ext-91 chỉ có danh sách 6 khung)
 		if (!single) {
 			String head = overNames.isEmpty()
-					? t(lang, "**Chưa khung nào vượt Fluct thực tế** (Actual ≤ Fluct ở " + lines + "/" + lines + " khung)",
-					"**No frame is above Fluct in actual spending** (Actual ≤ Fluct in " + lines + "/" + lines + " frames)")
-					: t(lang, "**" + overNames.size() + "/" + lines + " khung đã vượt Fluct thực tế:** ",
-					"**" + overNames.size() + "/" + lines + " frame(s) already above Fluct:** ") + String.join(", ", overNames);
+					? t(lang, "**Chưa khung nào vượt FC+Inven thực tế** (Actual ≤ FC+Inven ở " + lines + "/" + lines + " khung)",
+					"**No frame is above FC+Inven in actual spending** (Actual ≤ FC+Inven in " + lines + "/" + lines + " frames)")
+					: t(lang, "**" + overNames.size() + "/" + lines + " khung đã vượt FC+Inven thực tế:** ",
+					"**" + overNames.size() + "/" + lines + " frame(s) already above FC+Inven:** ") + String.join(", ", overNames);
 			if (forecastOver > 0) {
 				head += t(lang, "; " + forecastOver + " khung khác chưa vượt nhưng dự báo cuối tháng vượt.",
 						"; " + forecastOver + " other frame(s) not above yet but forecast to exceed at month-end.");
@@ -2637,7 +2637,7 @@ public class CostMonitoringLookupAnswers {
 		return new Answer(sb.toString(), List.of(
 				t(lang, "Mỗi ngày còn lại được chi tối đa bao nhiêu để không vượt target?",
 						"How much can we spend per remaining day to stay within target?"),
-				t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?")));
+				t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?")));
 	}
 
 
@@ -2648,13 +2648,13 @@ public class CostMonitoringLookupAnswers {
 	private static Answer greeting(String lang) {
 
 		List<String> samples = List.of(
-				t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct this month?"),
+				t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven this month?"),
 				t(lang, "Top vật tư PRESS T&SL", "Top items in PRESS T&SL"),
 				t(lang, "Hôm qua có gì bất thường không?", "Anything unusual yesterday?"));
 
 		StringBuilder sb = new StringBuilder(t(lang,
-				"Xin chào! Mình hỗ trợ xem chi phí OT / T&SL / RM (Actual, FC, Fluct, PL) trên màn hình này. Bạn có thể hỏi:",
-				"Hello! I can help with OT / T&SL / RM costs (Actual, FC, Fluct, PL) on this screen. You can ask:"))
+				"Xin chào! Mình hỗ trợ xem chi phí OT / T&SL / RM (Actual, FC, FC+Inven, PL) trên màn hình này. Bạn có thể hỏi:",
+				"Hello! I can help with OT / T&SL / RM costs (Actual, FC, FC+Inven, PL) on this screen. You can ask:"))
 				.append('\n');
 		samples.forEach(s -> sb.append("- ").append(s).append('\n'));
 
@@ -2826,7 +2826,7 @@ public class CostMonitoringLookupAnswers {
 
 		sb.append("- FC: **").append(k1(cur.fcTgt())).append("**").append(t(lang, " so với ", " vs ")).append(k1(prev.fcTgt()))
 				.append(" → ").append(CmText.signedK(CmText.subR1(cur.fcTgt(), prev.fcTgt()))).append('\n');
-		sb.append("- Fluct: **").append(k1(curFluct)).append("**").append(t(lang, " so với ", " vs ")).append(k1(prevFluct))
+		sb.append("- FC+Inven: **").append(k1(curFluct)).append("**").append(t(lang, " so với ", " vs ")).append(k1(prevFluct))
 				.append(" → ").append(CmText.signedK(CmText.subR1(curFluct, prevFluct)));
 		Double fluctDiff = CmText.subR1(curFluct, prevFluct);
 		if (fluctDiff != null && fluctDiff != 0) {
@@ -2838,7 +2838,7 @@ public class CostMonitoringLookupAnswers {
 				.append(prev.actMtdLatest() == null ? noActual : k1(prev.actMtdLatest()));
 		Double prevResult = CmText.subR1(prev.actMtdLatest(), prevFluct);
 		if (prevResult != null) {
-			sb.append(" (").append(CmText.versus("Fluct", prevResult, null, lang)).append(')');
+			sb.append(" (").append(CmText.versus("FC+Inven", prevResult, null, lang)).append(')');
 		}
 		sb.append('\n');
 
@@ -2881,7 +2881,7 @@ public class CostMonitoringLookupAnswers {
 		sb.append(t(lang, "Xu hướng chi **", "Spending trend of **")).append(name).append("** ")
 				.append(t(lang, "đến ngày ", "up to day ")).append(actDay).append(":\n");
 
-		sb.append(t(lang, "- Đã dùng **", "- Used **")).append(CmText.pct1(usedPct)).append(" Fluct** (")
+		sb.append(t(lang, "- Đã dùng **", "- Used **")).append(CmText.pct1(usedPct)).append(" FC+Inven** (")
 				.append(k1(a.act())).append(" / ").append(k1(a.fluct())).append(t(lang, ") sau ", ") after "))
 				.append(CmText.pct1(timePct)).append(t(lang, " thời gian → ", " of the month → "));
 		if (a.excessVsPace() != null) {
@@ -2893,7 +2893,7 @@ public class CostMonitoringLookupAnswers {
 		if (a.currentRate() != null) {
 			sb.append(t(lang, "- Tốc độ chi hiện tại **", "- Current rate **")).append(CmText.rate(a.currentRate(), lang)).append("**");
 			if (a.targetRate() != null) {
-				sb.append(t(lang, " so với nhịp Fluct ", " vs Fluct pace ")).append(CmText.rate(a.targetRate(), lang));
+				sb.append(t(lang, " so với nhịp FC+Inven ", " vs FC+Inven pace ")).append(CmText.rate(a.targetRate(), lang));
 			}
 			sb.append('\n');
 		}
@@ -3012,7 +3012,7 @@ public class CostMonitoringLookupAnswers {
 						: t(lang, "chưa có Estimate", "no Estimate yet");
 				String fluctCross = CmText.estimateCrossText(chart, lang);
 				if (fluctCross != null) {
-					text += t(lang, "; mốc Fluct: ", "; Fluct: ") + fluctCross;
+					text += t(lang, "; mốc FC+Inven: ", "; FC+Inven: ") + fluctCross;
 				}
 			}
 
@@ -3028,19 +3028,19 @@ public class CostMonitoringLookupAnswers {
 
 		String note = pl
 				? t(lang,
-				"Ngày dự kiến vượt PL = ngày đầu tiên Estimate (MTD) vượt PL TGT tháng; PL cố định cả tháng, còn Fluct đổi theo Ratio "
-						+ "nên mốc PL và mốc Fluct có thể khác ngày. ",
-				"Expected PL day = first day the Estimate (MTD) exceeds the monthly PL TGT; PL is fixed for the month while Fluct "
+				"Ngày dự kiến vượt PL = ngày đầu tiên Estimate (MTD) vượt PL Simu tháng; PL cố định cả tháng, còn FC+Inven đổi theo Ratio "
+						+ "nên mốc PL và mốc FC+Inven có thể khác ngày. ",
+				"Expected PL day = first day the Estimate (MTD) exceeds the monthly PL Simu; PL is fixed for the month while FC+Inven "
 						+ "moves with the Ratio, so the two dates can differ. ")
 				: t(lang,
-				"Ngày dự kiến vượt FC = ngày đầu tiên Estimate (MTD) vượt FC tháng; FC cố định cả tháng, còn Fluct đổi theo Ratio "
+				"Ngày dự kiến vượt FC = ngày đầu tiên Estimate (MTD) vượt FC tháng; FC cố định cả tháng, còn FC+Inven đổi theo Ratio "
 						+ "nên 2 mốc có thể khác ngày. ",
-				"Expected FC day = first day the Estimate (MTD) exceeds the monthly FC; FC is fixed for the month while Fluct "
+				"Expected FC day = first day the Estimate (MTD) exceeds the monthly FC; FC is fixed for the month while FC+Inven "
 						+ "moves with the Ratio, so the two dates can differ. ");
 		String body = String.join("\n", lines) + "\n\n_" + note + footer(snapshot, lang).substring(1);
 
 		return new Answer(body, List.of(
-				t(lang, "Khi nào " + first + " vượt Fluct?", "When will " + first + " exceed Fluct?"),
+				t(lang, "Khi nào " + first + " vượt FC+Inven?", "When will " + first + " exceed FC+Inven?"),
 				t(lang, "Vì sao " + first + " dự báo vượt?", "Why is " + first + " forecast to exceed?")));
 	}
 
@@ -3236,11 +3236,11 @@ public class CostMonitoringLookupAnswers {
 		StringBuilder sb = new StringBuilder();
 		if (withBp == 0) {
 			sb.append(t(lang, "Dữ liệu tháng " + snapshot.month() + " **chưa có BP TGT** cho các khung được hỏi, nên chưa so với BP được "
-							+ "(không thay BP bằng FC). Có thể so với FC / Fluct / PL.",
+							+ "(không thay BP bằng FC). Có thể so với FC / FC+Inven / PL.",
 					"Month " + snapshot.month() + " **has no BP TGT** for the asked frames, so it cannot be compared with BP "
-							+ "(FC is not used as a substitute). FC / Fluct / PL are available."));
+							+ "(FC is not used as a substitute). FC / FC+Inven / PL are available."));
 			return new Answer(sb.toString(), List.of(
-					t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?")));
+					t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?")));
 		}
 
 		String basis = snapshot.monthClosed() ? t(lang, "kết quả tháng", "month result") : t(lang, "dự báo cuối tháng", "month-end forecast");
@@ -3254,7 +3254,7 @@ public class CostMonitoringLookupAnswers {
 				.append(footer(snapshot, lang).substring(1));
 
 		return new Answer(sb.toString(), List.of(
-				t(lang, "Tháng này có khung nào dự báo vượt Fluct?", "Which frames are forecast to exceed Fluct?"),
+				t(lang, "Tháng này có khung nào dự báo vượt FC+Inven?", "Which frames are forecast to exceed FC+Inven?"),
 				t(lang, "Bộ phận nào đáng lo nhất?", "Which division is the most concerning?")));
 	}
 
@@ -3285,10 +3285,10 @@ public class CostMonitoringLookupAnswers {
 					sb.append(t(lang, " (đến ngày ", " (up to day ")).append(last).append(')');
 				}
 				if (fluct != null && fluct != 0) {
-					sb.append(t(lang, ", đã dùng ", ", used ")).append(CmText.pct1(chart.actMtdLatest() / fluct * 100)).append(" Fluct");
+					sb.append(t(lang, ", đã dùng ", ", used ")).append(CmText.pct1(chart.actMtdLatest() / fluct * 100)).append(" FC+Inven");
 				}
 			}
-			sb.append("; FC ").append(k1(chart.fcTgt())).append("; Fluct ").append(k1(fluct));
+			sb.append("; FC ").append(k1(chart.fcTgt())).append("; FC+Inven ").append(k1(fluct));
 			if (chart.plTgt() != null) {
 				sb.append("; PL ").append(k1(chart.plTgt()));
 			}
@@ -3311,7 +3311,7 @@ public class CostMonitoringLookupAnswers {
 
 		return new Answer(sb.toString().trim(), List.of(
 				t(lang, "Cuối tháng " + name + " có vượt không?", "Will " + name + " exceed by month-end?"),
-				t(lang, "Vì sao Fluct của " + first.div() + " thay đổi?", "Why did " + first.div() + "'s Fluct change?")));
+				t(lang, "Vì sao FC+Inven của " + first.div() + " thay đổi?", "Why did " + first.div() + "'s FC+Inven change?")));
 	}
 
 
@@ -3375,23 +3375,23 @@ public class CostMonitoringLookupAnswers {
 
 		// Câu đầu: kết luận
 		if (over) {
-			sb.append("**").append(name).append(t(lang, "** đã vượt Fluct ", "** is already above Fluct "))
+			sb.append("**").append(name).append(t(lang, "** đã vượt FC+Inven ", "** is already above FC+Inven "))
 					.append(CmText.signedK(CmText.subR1(a.act(), a.fluct()))).append(" (Actual ").append(k1(a.act()))
-					.append(", Fluct ").append(k1(a.fluct())).append(").\n");
+					.append(", FC+Inven ").append(k1(a.fluct())).append(").\n");
 		} else if (split) {
-			sb.append("**").append(name).append(t(lang, "** chưa vượt Fluct (Actual ", "** is not above Fluct yet (Actual "))
+			sb.append("**").append(name).append(t(lang, "** chưa vượt FC+Inven (Actual ", "** is not above FC+Inven yet (Actual "))
 					.append(k1(a.act())).append(" / ").append(k1(a.fluct()))
 					.append(t(lang, ") nhưng dự báo cuối tháng vượt **", ") but is forecast to exceed by **"))
 					.append(CmText.signedK(a.estimateOver())).append("**");
 			if (targetCut > 0 && overFc > 0) {
 				sb.append(" = **").append(CmText.signedK(targetCut)).append("**")
-						.append(t(lang, " do target bị hạ (Fluct thấp hơn FC) + **", " from the target cut (Fluct below FC) + **"))
+						.append(t(lang, " do target bị hạ (FC+Inven thấp hơn FC) + **", " from the target cut (FC+Inven below FC) + **"))
 						.append(CmText.signedK(overFc)).append("**")
 						.append(t(lang, " do dự báo vượt chính FC.", " from the forecast exceeding FC itself."));
 			} else if (targetCut > 0) {
 				sb.append(t(lang, " – hoàn toàn do target bị hạ ", " – entirely because the target was cut "))
 						.append(CmText.signedK(targetCut))
-						.append(t(lang, " (Fluct thấp hơn FC); so với FC dự báo vẫn ", " (Fluct below FC); vs FC the forecast is still "))
+						.append(t(lang, " (FC+Inven thấp hơn FC); so với FC dự báo vẫn ", " (FC+Inven below FC); vs FC the forecast is still "))
 						.append(CmText.signedK(overFc)).append('.');
 			} else {
 				sb.append(t(lang, " – dự báo vượt cả FC ", " – the forecast exceeds FC too, by "))
@@ -3399,13 +3399,13 @@ public class CostMonitoringLookupAnswers {
 			}
 			sb.append('\n');
 		} else if (forecastOver || ahead) {
-			sb.append("**").append(name).append(t(lang, "** chưa vượt Fluct (Actual ", "** is not above Fluct yet (Actual "))
+			sb.append("**").append(name).append(t(lang, "** chưa vượt FC+Inven (Actual ", "** is not above FC+Inven yet (Actual "))
 					.append(k1(a.act())).append(" / ").append(k1(a.fluct())).append(")")
 					.append(forecastOver ? t(lang, " nhưng dự báo cuối tháng vượt", " but is forecast to exceed by month-end")
 							: t(lang, " nhưng đang chi nhanh hơn tiến độ", " but is spending ahead of pace"))
 					.append(".\n");
 		} else {
-			sb.append("**").append(name).append(t(lang, "** hiện không vượt và không dự báo vượt Fluct", "** is neither above nor forecast above Fluct"))
+			sb.append("**").append(name).append(t(lang, "** hiện không vượt và không dự báo vượt FC+Inven", "** is neither above nor forecast above FC+Inven"))
 					.append(" (Actual ").append(k1(a.act())).append(" / ").append(k1(a.fluct())).append(").\n");
 		}
 
@@ -3413,8 +3413,8 @@ public class CostMonitoringLookupAnswers {
 				: t(lang, "**Nguyên nhân (hệ thống tính):**", "**Causes (computed):**")).append('\n');
 
 		if (over) {
-			sb.append(t(lang, "- Phần vượt Fluct ", "- Excess over Fluct ")).append(CmText.signedK(CmText.subR1(a.act(), a.fluct())))
-					.append(t(lang, " = target bị hạ (FC − Fluct) ", " = target cut (FC − Fluct) "))
+			sb.append(t(lang, "- Phần vượt FC+Inven ", "- Excess over FC+Inven ")).append(CmText.signedK(CmText.subR1(a.act(), a.fluct())))
+					.append(t(lang, " = target bị hạ (FC − FC+Inven) ", " = target cut (FC − FC+Inven) "))
 					.append(CmText.signedK(CmText.subR1(a.fc(), a.fluct())))
 					.append(t(lang, " + chi vượt FC (Actual − FC) ", " + spending above FC (Actual − FC) "))
 					.append(CmText.signedK(CmText.subR1(a.act(), a.fc()))).append('\n');
@@ -3427,7 +3427,7 @@ public class CostMonitoringLookupAnswers {
 						.append(" = Actual ").append(k1(a.act())).append(" + ").append(k1(rest))
 						.append(t(lang, " cho " + (snapshot.n() - actDay) + " ngày còn lại (", " for the remaining " + (snapshot.n() - actDay) + " days ("))
 						.append(restBasis(a.estimateBase(), lang))
-						.append(t(lang, "), trong khi ngân sách còn lại trong Fluct chỉ ", "), while the budget left within Fluct is only "))
+						.append(t(lang, "), trong khi ngân sách còn lại trong FC+Inven chỉ ", "), while the budget left within FC+Inven is only "))
 						.append(k1(budgetLeft)).append(t(lang, " → thiếu ", " → short by ")).append(CmText.signedK(a.estimateOver()))
 						.append('\n');
 			}
@@ -3445,7 +3445,7 @@ public class CostMonitoringLookupAnswers {
 							.append(String.format(Locale.ROOT, "%.1f × %d/%d = %.1f", CmText.r1(a.fc()), actDay, snapshot.n(), paceFc))
 							.append(") ").append(paceWord(vsFc, lang)).append(' ').append(CmText.signedK(vsFc)).append("; ");
 				}
-				sb.append(t(lang, "so với tiến độ Fluct (", "vs Fluct pace ("))
+				sb.append(t(lang, "so với tiến độ FC+Inven (", "vs FC+Inven pace ("))
 						.append(String.format(Locale.ROOT, "%.1f × %d/%d = %.1f", CmText.r1(a.fluct()), actDay, snapshot.n(), paceFluct))
 						.append(") ").append(paceWord(vsFluct, lang)).append(' ').append(CmText.signedK(vsFluct));
 				if (a.currentRate() != null) {
@@ -3457,16 +3457,16 @@ public class CostMonitoringLookupAnswers {
 
 		// Đã tách "target bị hạ" ở câu đầu (split) -> không lặp dòng Fluct thấp hơn FC
 		if (!split && fluctVsFc != null && Math.round(fluctVsFc * 10) < 0) {
-			sb.append(t(lang, "- Fluct thấp hơn FC ", "- Fluct below FC ")).append(CmText.signedK(fluctVsFc))
-					.append(t(lang, " (Ratio âm, target bị hạ) → góp phần làm dễ vượt Fluct", " (negative Ratio, target cut) → makes exceeding Fluct easier"))
+			sb.append(t(lang, "- FC+Inven thấp hơn FC ", "- FC+Inven below FC ")).append(CmText.signedK(fluctVsFc))
+					.append(t(lang, " (Ratio âm, target bị hạ) → góp phần làm dễ vượt FC+Inven", " (negative Ratio, target cut) → makes exceeding FC+Inven easier"))
 					.append('\n');
 		} else if (fluctVsFc != null && Math.round(fluctVsFc * 10) > 0) {
 			// Khung không vượt / không dự báo vượt (vd PRESS RM 99.2% Fluct): không nói "nguyên nhân vượt" (test 0758 ext-18 / 50 / 69)
 			boolean exceeding = over || (a.estimateOver() != null && a.estimateOver() > 0);
-			sb.append(t(lang, "- Fluct cao hơn FC ", "- Fluct above FC ")).append(CmText.signedK(fluctVsFc))
+			sb.append(t(lang, "- FC+Inven cao hơn FC ", "- FC+Inven above FC ")).append(CmText.signedK(fluctVsFc))
 					.append(exceeding
 							? t(lang, " (Ratio dương, target được nâng) → không phải nguyên nhân vượt", " (positive Ratio, target raised) → not a cause")
-							: t(lang, " (Ratio dương, target được nâng) → giúp khung còn trong Fluct", " (positive Ratio, target raised) → helps keep the frame within Fluct"))
+							: t(lang, " (Ratio dương, target được nâng) → giúp khung còn trong FC+Inven", " (positive Ratio, target raised) → helps keep the frame within FC+Inven"))
 					.append('\n');
 		}
 
@@ -3512,7 +3512,7 @@ public class CostMonitoringLookupAnswers {
 			if (a.linearForecast() != null) {
 				sb.append(t(lang, "- Nếu giữ tốc độ hiện tại: cuối tháng khoảng ", "- At the current rate: month-end about "))
 						.append(k1(a.linearForecast())).append("; ")
-						.append(CmText.versus("Fluct", a.linearVsFluct(), null, lang)).append('\n');
+						.append(CmText.versus("FC+Inven", a.linearVsFluct(), null, lang)).append('\n');
 			}
 		}
 
@@ -3546,12 +3546,12 @@ public class CostMonitoringLookupAnswers {
 	// Cơ sở phần dự báo còn lại (CostMonitoringAssessment.estimateBase)
 	private static String restBasis(String base, String lang) {
 		if ("PL".equals(base)) {
-			return t(lang, "phân bổ PL TGT theo ngày làm việc còn lại", "PL TGT spread over remaining working days");
+			return t(lang, "phân bổ PL Simu theo ngày làm việc còn lại", "PL Simu spread over remaining working days");
 		}
 		if ("FC".equals(base)) {
 			return t(lang, "phân bổ FC theo ngày làm việc còn lại (chưa có PL)", "FC spread over remaining working days (no PL)");
 		}
-		return t(lang, "theo nhịp Fluct", "at Fluct pace");
+		return t(lang, "theo nhịp FC+Inven", "at FC+Inven pace");
 	}
 
 	// Chênh so với tiến độ: dương = nhanh hơn

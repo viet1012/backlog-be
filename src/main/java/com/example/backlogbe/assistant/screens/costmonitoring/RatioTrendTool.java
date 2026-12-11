@@ -47,10 +47,10 @@ public class RatioTrendTool implements AssistantTool {
 
 	@Override
 	public String description() {
-		return "Lấy Ratio Sale&Inven (tỷ lệ điều chỉnh Fluct = FC × (1 + Ratio)) theo từng ngày của 1 bộ phận "
-				+ "trong tháng đang xem, kèm Ratio toàn nhà máy (KVH), Fluct OT/T&SL/RM của từng ngày, "
+		return "Lấy Ratio Sale&Inven (tỷ lệ điều chỉnh FC+Inven = FC × (1 + Ratio)) theo từng ngày của 1 bộ phận "
+				+ "trong tháng đang xem, kèm Ratio toàn nhà máy (KVH), FC+Inven OT/T&SL/RM của từng ngày, "
 				+ "Ratio đầu tháng, mới nhất, ngày đổi chiều, ngày tăng/giảm mạnh nhất. "
-				+ "Dùng cho câu hỏi Fluct/target thay đổi thế nào, vì sao target bị hạ hay được nâng.";
+				+ "Dùng cho câu hỏi FC+Inven/target thay đổi thế nào, vì sao target bị hạ hay được nâng.";
 	}
 
 	@Override
@@ -97,7 +97,7 @@ public class RatioTrendTool implements AssistantTool {
 
 		sb.append(header)
 				.append(t(lang, "|Đến ngày=", "|Up to day=")).append(until.getDayOfMonth())
-				.append(t(lang, "|Đơn vị Fluct=K$", "|Fluct unit=K$"))
+				.append(t(lang, "|Đơn vị FC+Inven=K$", "|FC+Inven unit=K$"))
 				.append('\n');
 
 		if (ratios.isEmpty()) {
@@ -108,8 +108,8 @@ public class RatioTrendTool implements AssistantTool {
 		}
 
 		sb.append(t(lang,
-				"[Ratio theo ngày] cột=ngày|thứ|WD_All|Ratio %|Ratio KVH %|Fluct OT|Fluct T&SL|Fluct RM",
-				"[Daily ratio] cols=day|weekday|WD_All|Ratio %|KVH ratio %|Fluct OT|Fluct T&SL|Fluct RM"))
+				"[Ratio theo ngày] cột=ngày|thứ|WD_All|Ratio %|Ratio KVH %|FC+Inven OT|FC+Inven T&SL|FC+Inven RM",
+				"[Daily ratio] cols=day|weekday|WD_All|Ratio %|KVH ratio %|FC+Inven OT|FC+Inven T&SL|FC+Inven RM"))
 				.append('\n');
 
 		List<Map.Entry<LocalDate, Double>> divSeries = new ArrayList<>();
@@ -268,8 +268,8 @@ public class RatioTrendTool implements AssistantTool {
 
 	private static void appendNotes(StringBuilder sb, String lang) {
 		sb.append(t(lang,
-				"Ghi chú: từ hôm nay trở đi Fluct dùng Ratio của hôm qua; doanh số và tồn kho chi tiết chưa có dữ liệu.",
-				"Note: from today onward Fluct uses yesterday's ratio; detailed sales and inventory are not available."));
+				"Ghi chú: từ hôm nay trở đi FC+Inven dùng Ratio của hôm qua; doanh số và tồn kho chi tiết chưa có dữ liệu.",
+				"Note: from today onward FC+Inven uses yesterday's ratio; detailed sales and inventory are not available."));
 	}
 
 	private static String dayValue(Map.Entry<LocalDate, Double> e, String lang) {
