@@ -14,14 +14,17 @@ import java.util.Optional;
 // =========================================================
 // dbo.F2_ProductionControl_Session (TokenHash CHAR(64) PK = SHA-256 hex của token)
 //
-// Thời gian lưu theo UTC (SYSUTCDATETIME), tính hoàn toàn trong SQL để không lệch múi giờ giữa
-// máy BE (Docker) và SQL Server. (cần xác nhận: app khác dùng chung bảng cũng lưu UTC)
+// Thời gian lưu theo giờ Việt Nam (UTC+7, không giờ mùa hè): DATEADD(HOUR, 7, SYSUTCDATETIME()),
+// tính hoàn toàn trong SQL để không lệch múi giờ giữa máy BE (Docker) và SQL Server.
+// dev_manager_be (IT PRO Dashboard) dùng chung bảng, cùng quy ước.
 // Tham số TokenHash / EmpCode CAST sang kiểu VARCHAR/CHAR: JDBC gửi chuỗi dạng NVARCHAR,
 // so trực tiếp với cột CHAR/VARCHAR sẽ ép kiểu cột và quét cả bảng.
 // =========================================================
 @Repository
 @RequiredArgsConstructor
 public class ProductionControlSessionRepository {
+
+	private static final ZoneOffset VN_OFFSET = ZoneOffset.ofHours(7);
 
 	private final JdbcTemplate jdbcTemplate;
 
@@ -35,9 +38,9 @@ public class ProductionControlSessionRepository {
 
 	private static final RowMapper<SessionRow> SESSION_MAPPER = (rs, rowNum) -> new SessionRow(
 			rs.getString("EmpCode"),
-			utc(rs.getTimestamp("CreatedAt")),
-			utc(rs.getTimestamp("LastSeenAt")),
-			utc(rs.getTimestamp("ExpiresAt"))
+			vnTime(rs.getTimestamp("CreatedAt")),
+			vnTime(rs.getTimestamp("LastSeenAt")),
+			vnTime(rs.getTimestamp("ExpiresAt"))
 	);
 
 	// Tạo session; trả ExpiresAt (= now + idleHours)
@@ -48,13 +51,13 @@ public class ProductionControlSessionRepository {
 				    (TokenHash, EmpCode, CreatedAt, LastSeenAt, ExpiresAt, RevokedAt)
 				OUTPUT INSERTED.ExpiresAt
 				VALUES
-				    (CAST(? AS CHAR(64)), ?, SYSUTCDATETIME(), SYSUTCDATETIME(),
-				     DATEADD(HOUR, ?, SYSUTCDATETIME()), NULL)
+				    (CAST(? AS CHAR(64)), ?, DATEADD(HOUR, 7, SYSUTCDATETIME()), DATEADD(HOUR, 7, SYSUTCDATETIME()),
+				     DATEADD(HOUR, ?, DATEADD(HOUR, 7, SYSUTCDATETIME())), NULL)
 				""";
 
 		List<Instant> rows = jdbcTemplate.query(
 				sql,
-				(rs, rowNum) -> utc(rs.getTimestamp("ExpiresAt")),
+				(rs, rowNum) -> vnTime(rs.getTimestamp("ExpiresAt")),
 				tokenHash, empCode, idleHours
 		);
 
@@ -69,7 +72,7 @@ public class ProductionControlSessionRepository {
 				FROM dbo.F2_ProductionControl_Session
 				WHERE TokenHash = CAST(? AS CHAR(64))
 				  AND RevokedAt IS NULL
-				  AND ExpiresAt > SYSUTCDATETIME()
+				  AND ExpiresAt > DATEADD(HOUR, 7, SYSUTCDATETIME())
 				""";
 
 		return jdbcTemplate.query(sql, SESSION_MAPPER, tokenHash).stream().findFirst();
@@ -81,16 +84,16 @@ public class ProductionControlSessionRepository {
 
 		String sql = """
 				UPDATE dbo.F2_ProductionControl_Session
-				SET LastSeenAt = SYSUTCDATETIME(),
+				SET LastSeenAt = DATEADD(HOUR, 7, SYSUTCDATETIME()),
 				    ExpiresAt = CASE
-				        WHEN DATEADD(HOUR, ?, SYSUTCDATETIME()) < DATEADD(DAY, ?, CreatedAt)
-				            THEN DATEADD(HOUR, ?, SYSUTCDATETIME())
+				        WHEN DATEADD(HOUR, ?, DATEADD(HOUR, 7, SYSUTCDATETIME())) < DATEADD(DAY, ?, CreatedAt)
+				            THEN DATEADD(HOUR, ?, DATEADD(HOUR, 7, SYSUTCDATETIME()))
 				        ELSE DATEADD(DAY, ?, CreatedAt)
 				    END
 				OUTPUT INSERTED.EmpCode, INSERTED.CreatedAt, INSERTED.LastSeenAt, INSERTED.ExpiresAt
 				WHERE TokenHash = CAST(? AS CHAR(64))
 				  AND RevokedAt IS NULL
-				  AND ExpiresAt > SYSUTCDATETIME()
+				  AND ExpiresAt > DATEADD(HOUR, 7, SYSUTCDATETIME())
 				""";
 
 		return jdbcTemplate.query(
@@ -103,7 +106,7 @@ public class ProductionControlSessionRepository {
 
 		String sql = """
 				UPDATE dbo.F2_ProductionControl_Session
-				SET RevokedAt = SYSUTCDATETIME()
+				SET RevokedAt = DATEADD(HOUR, 7, SYSUTCDATETIME())
 				WHERE TokenHash = CAST(? AS CHAR(64))
 				  AND RevokedAt IS NULL
 				""";
@@ -118,11 +121,11 @@ public class ProductionControlSessionRepository {
 
 		String sql = """
 				UPDATE dbo.F2_ProductionControl_SsoTicket
-				SET UsedAt = SYSUTCDATETIME(), UsedBy = ?
+				SET UsedAt = DATEADD(HOUR, 7, SYSUTCDATETIME()), UsedBy = ?
 				OUTPUT INSERTED.EmpCode
 				WHERE TicketHash = CAST(? AS CHAR(64))
 				  AND UsedAt IS NULL
-				  AND ExpiresAt > SYSUTCDATETIME()
+				  AND ExpiresAt > DATEADD(HOUR, 7, SYSUTCDATETIME())
 				""";
 
 		return jdbcTemplate.query(
@@ -132,8 +135,8 @@ public class ProductionControlSessionRepository {
 		).stream().findFirst();
 	}
 
-	// Cột lưu UTC không kèm múi giờ -> đọc giá trị "đồng hồ" rồi gắn UTC
-	private static Instant utc(Timestamp value) {
-		return value == null ? null : value.toLocalDateTime().toInstant(ZoneOffset.UTC);
+	// Cột lưu giờ Việt Nam không kèm múi giờ -> đọc giá trị "đồng hồ" rồi gắn UTC+7
+	private static Instant vnTime(Timestamp value) {
+		return value == null ? null : value.toLocalDateTime().toInstant(VN_OFFSET);
 	}
 }

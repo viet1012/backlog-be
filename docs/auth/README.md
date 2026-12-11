@@ -95,18 +95,21 @@ Không có NV trong view: **vẫn login được**, các field tên / tổ chứ
 |---|---|
 | `TokenHash` CHAR(64) PK | SHA-256 hex của token. **Không lưu token gốc** |
 | `EmpCode` | Mã NV |
-| `CreatedAt` | Lúc login (UTC) |
-| `LastSeenAt` | Lần dùng cuối được ghi (UTC) |
-| `ExpiresAt` | Hết hạn (UTC) |
-| `RevokedAt` | Lúc logout; `NULL` = còn hiệu lực |
+| `CreatedAt` | Lúc login (giờ VN) |
+| `LastSeenAt` | Lần dùng cuối được ghi (giờ VN) |
+| `ExpiresAt` | Hết hạn (giờ VN) |
+| `RevokedAt` | Lúc logout (giờ VN); `NULL` = còn hiệu lực |
 
-Session hợp lệ: `RevokedAt IS NULL AND ExpiresAt > SYSUTCDATETIME()`.
-Thời gian lưu **UTC** (`SYSUTCDATETIME()`), tính trong SQL để không lệch giờ giữa máy BE (Docker) và SQL Server.
+Session hợp lệ: `RevokedAt IS NULL AND ExpiresAt > DATEADD(HOUR, 7, SYSUTCDATETIME())`.
+Thời gian lưu **giờ Việt Nam (UTC+7)** = `DATEADD(HOUR, 7, SYSUTCDATETIME())` (VN không có giờ mùa hè),
+tính trong SQL để không lệch giờ giữa máy BE (Docker) và SQL Server. dev_manager_be (IT PRO Dashboard) dùng chung bảng,
+cùng quy ước – đổi quy ước thì phải đổi cả 2 app. Dữ liệu cũ (UTC) chuyển bằng `sql/session_time_to_vn.sql` của dev_manager_be.
 
 Chưa có job dọn session cũ – dòng hết hạn / đã revoke vẫn nằm lại. Có thể xóa định kỳ:
 ```sql
 DELETE FROM dbo.F2_ProductionControl_Session
-WHERE ExpiresAt < DATEADD(DAY, -30, SYSUTCDATETIME()) OR RevokedAt < DATEADD(DAY, -30, SYSUTCDATETIME());
+WHERE ExpiresAt < DATEADD(DAY, -30, DATEADD(HOUR, 7, SYSUTCDATETIME()))
+   OR RevokedAt < DATEADD(DAY, -30, DATEADD(HOUR, 7, SYSUTCDATETIME()));
 ```
 
 ### 2.4. `F2_ProductionControl_App`
@@ -442,7 +445,7 @@ WHERE AppCode = 'PCW' AND EmpCode = '<MSNV>';
 
 -- Đá 1 NV ra (thu hồi mọi phiên)
 UPDATE dbo.F2_ProductionControl_Session
-SET RevokedAt = SYSUTCDATETIME()
+SET RevokedAt = DATEADD(HOUR, 7, SYSUTCDATETIME())
 WHERE EmpCode = '<MSNV>' AND RevokedAt IS NULL;
 ```
 
