@@ -129,6 +129,19 @@ public class ProductionControlSessionService {
 	}
 
 	// =========================================================
+	// SSO TICKET (1 lần, 60s) -> EmpCode
+	// =========================================================
+
+	public Optional<String> consumeSsoTicket(String ticket, String usedBy) {
+
+		if (ticket == null || ticket.isBlank() || ticket.length() > MAX_TOKEN_LENGTH) {
+			return Optional.empty();
+		}
+
+		return repository.consumeSsoTicket(hash(ticket.trim()), usedBy);
+	}
+
+	// =========================================================
 	// CACHE
 	// =========================================================
 

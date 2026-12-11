@@ -168,6 +168,39 @@ public class ProductionControlAuthService {
 
 		loginRateLimiter.reset(limitKey);
 
+		return startSession(employeeId);
+	}
+
+	// =========================================================
+	// SSO (ticket do IT PRO Dashboard cấp – dùng 1 lần, 60s)
+	// Không cần mật khẩu: người dùng đã đăng nhập dashboard bằng cùng tài khoản HSE_Patrol_Account.
+	// Tạo session RIÊNG cho app này (logout dashboard không ảnh hưởng và ngược lại).
+	// =========================================================
+
+	public static final String SSO_USED_BY = "PCW";
+
+	@Transactional
+	public ProductionControlLoginResponse exchangeSsoTicket(String ticket) {
+
+		String employeeId = sessionService.consumeSsoTicket(ticket, SSO_USED_BY)
+				.map(this::normalizeEmployeeId)
+				.filter(id -> !id.isBlank())
+				.orElseThrow(() -> new ResponseStatusException(
+						HttpStatus.UNAUTHORIZED,
+						"Phiên chuyển từ dashboard đã hết hạn, vui lòng đăng nhập."
+				));
+
+		// Tài khoản bị xoá sau khi cấp ticket -> không cho vào
+		if (repository.findPatrolAccount(employeeId).isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản không còn hiệu lực.");
+		}
+
+		return startSession(employeeId);
+	}
+
+	// Thông tin NV + roles + session mới (dùng chung login / SSO)
+	private ProductionControlLoginResponse startSession(String employeeId) {
+
 		// -----------------------------------------------------
 		// Tên + tổ chức (vw_F2_ProductionControl_Employee; không thấy vẫn cho login, các field = null)
 		// -----------------------------------------------------

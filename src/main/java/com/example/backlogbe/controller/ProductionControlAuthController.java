@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Map;
+
 // =========================================================
 // POST /register  – chỉ khi auth.register.enabled=true (không thì 403)
 // POST /login     – { employeeId, password } -> thông tin NV + roles + token + expiresAt; sai quá 5 lần / 5 phút -> 429
@@ -61,6 +63,24 @@ public class ProductionControlAuthController {
 				authService.login(
 						request,
 						httpRequest.getRemoteAddr()
+				)
+		);
+	}
+
+
+	// =========================================================
+	// SSO – { ticket } (từ ?sso_ticket= khi mở từ IT PRO Dashboard)
+	// -> cùng dạng response với /login; ticket sai / hết hạn / đã dùng -> 401
+	// =========================================================
+
+	@PostMapping("/sso/exchange")
+	public ResponseEntity<ProductionControlLoginResponse> ssoExchange(
+			@RequestBody(required = false) Map<String, String> body
+	) {
+
+		return ResponseEntity.ok(
+				authService.exchangeSsoTicket(
+						body == null ? null : body.get("ticket")
 				)
 		);
 	}

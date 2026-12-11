@@ -15,6 +15,8 @@ final class AuthPaths {
 	static final Set<String> PUBLIC_PATHS = Set.of(
 			"/api/production-control/auth/login",
 			"/api/production-control/auth/register",
+			// SSO từ IT PRO Dashboard: tự kiểm ticket
+			"/api/production-control/auth/sso/exchange",
 			// logout tự đọc token (kể cả token đã hết hạn) – không chặn ở filter
 			"/api/production-control/auth/logout",
 			"/api/health",

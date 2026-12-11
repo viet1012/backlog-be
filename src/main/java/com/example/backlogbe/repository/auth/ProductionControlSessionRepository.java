@@ -111,6 +111,27 @@ public class ProductionControlSessionRepository {
 		jdbcTemplate.update(sql, tokenHash);
 	}
 
+	// SSO: dùng ticket (F2_ProductionControl_SsoTicket, do IT PRO Dashboard cấp) đúng 1 lần.
+	// UPDATE có điều kiện UsedAt IS NULL -> 2 request cùng lúc chỉ 1 cái nhận được EmpCode.
+	// Ticket sai / hết hạn / đã dùng -> empty.
+	public Optional<String> consumeSsoTicket(String ticketHash, String usedBy) {
+
+		String sql = """
+				UPDATE dbo.F2_ProductionControl_SsoTicket
+				SET UsedAt = SYSUTCDATETIME(), UsedBy = ?
+				OUTPUT INSERTED.EmpCode
+				WHERE TicketHash = CAST(? AS CHAR(64))
+				  AND UsedAt IS NULL
+				  AND ExpiresAt > SYSUTCDATETIME()
+				""";
+
+		return jdbcTemplate.query(
+				sql,
+				(rs, rowNum) -> rs.getString("EmpCode"),
+				usedBy, ticketHash
+		).stream().findFirst();
+	}
+
 	// Cột lưu UTC không kèm múi giờ -> đọc giá trị "đồng hồ" rồi gắn UTC
 	private static Instant utc(Timestamp value) {
 		return value == null ? null : value.toLocalDateTime().toInstant(ZoneOffset.UTC);
