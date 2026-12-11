@@ -186,7 +186,7 @@ sequenceDiagram
     BE->>BE: xóa cache quyền của NV
     BE->>DB: SELECT RoleCode, Feature, ActionCode FROM vw_F2_ProductionControl_EmpPerm (PCW)
     BE->>BE: token = 32 byte SecureRandom (base64url)
-    BE->>DB: INSERT F2_ProductionControl_Session (SHA-256(token), EmpCode, ExpiresAt = now + 12h)
+    BE->>DB: INSERT F2_ProductionControl_Session (SHA-256(token), EmpCode, ExpiresAt = now + 30 ngày)
     BE->>DB: UPDATE HSE_Patrol_Account SET Last_Login
     BE-->>FE: 200 {employeeId, name, org…, roles, token, expiresAt}
 ```
@@ -257,14 +257,13 @@ CORS chạy trước nên response 401 / 403 vẫn có header CORS (FE đọc đ
 |---|---|
 | Token | 32 byte `SecureRandom`, base64url không padding (~43 ký tự) |
 | Lưu DB | SHA-256 hex (`TokenHash`) |
-| Hết hạn ban đầu | `CreatedAt + 12h` |
-| Gia hạn trượt | Mỗi lần dùng: `ExpiresAt = min(now + 12h, CreatedAt + 7 ngày)` |
-| Tần suất ghi DB | Chỉ khi lần ghi trước cách > 5 phút (giảm UPDATE) |
+| Hết hạn | Cố định `CreatedAt + 30 ngày` (`IDLE_HOURS = MAX_DAYS * 24` → không hết hạn do không dùng) |
+| Ghi `LastSeenAt` | Chỉ khi lần ghi trước cách > 5 phút (giảm UPDATE) |
 | Cache session | 60 giây / instance BE |
-| Tối đa | 7 ngày kể từ login → phải login lại |
+| Tối đa | 30 ngày kể từ login → phải login lại |
 
 Hệ quả:
-- Bỏ máy > 12h (không gọi API) → hết hạn.
+- Không dùng bao lâu cũng không hết hạn, trừ khi đã quá 30 ngày kể từ login hoặc đã logout.
 - Token bị revoke từ nơi khác (instance khác, sửa DB tay) còn dùng được tối đa 60s.
 - FE không cần refresh token; chỉ xử lý 401.
 
@@ -380,7 +379,7 @@ API không có `@RequirePerm` chỉ cần đăng nhập.
 | `auth.register.enabled` | `false` | `false`: `/register` trả 403 |
 | `app.cors.allowed-origins` | trống | Origin FE, cách nhau dấu phẩy, nhận pattern (`http://192.168.0.*:5173`). Trống = chặn cross-origin |
 
-Hằng số trong code (đổi phải sửa Java): hết hạn 12h / tối đa 7 ngày / ghi DB mỗi 5 phút
+Hằng số trong code (đổi phải sửa Java): hết hạn cố định 30 ngày / ghi DB mỗi 5 phút
 (`ProductionControlSessionService`), cache 60s (session, quyền), rate limit 5 lần / 5 phút (`LoginRateLimiter`).
 
 ### Trước khi bật `auth.enforce=true`
@@ -474,7 +473,7 @@ nếu buộc phải chạy, xuất lại RolePerm / Assign trước.
 | Login 429 | Sai ≥ 5 lần / 5 phút (mã NV + IP) | Chờ 5 phút hoặc restart BE |
 | Login được nhưng `name` / tổ chức = null | NV không có trong `vw_F2_ProductionControl_Employee` | Kiểm tra DATASPC / ExtEmployee |
 | `roles` rỗng | Không khớp dòng Assign nào | Kiểm tra Assign + view EmpPerm |
-| 401 liên tục | FE không gửi `Authorization`, token hết hạn (12h không dùng / 7 ngày), đã logout | Login lại; kiểm tra Network |
+| 401 liên tục | FE không gửi `Authorization`, token hết hạn (quá 30 ngày kể từ login), đã logout | Login lại; kiểm tra Network |
 | 403 | Thiếu (Feature, Action) | [Mục 10](#10-cấp--đổi-quyền-cho-it) |
 | Đổi quyền chưa thấy hiệu lực | Cache 60s | Chờ 1 phút hoặc login lại |
 | Lỗi CORS trên FE | Origin FE không có trong `app.cors.allowed-origins` | Thêm origin, restart BE |

@@ -20,9 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 // SESSION ĐĂNG NHẬP (F2_ProductionControl_Session)
 //
 // - Token: 32 byte SecureRandom, base64url (không padding). DB chỉ lưu SHA-256 hex – không lưu / log token.
-// - Hết hạn: tạo = now + 12h; mỗi lần dùng gia hạn trượt thêm 12h, tối đa CreatedAt + 7 ngày.
-// - Gia hạn + LastSeenAt chỉ ghi DB khi lần ghi trước đã cách > 5 phút
-//   (ExpiresAt có thể sớm hơn mốc "lần dùng cuối + 12h" tối đa 5 phút).
+// - Hết hạn: cố định CreatedAt + 30 ngày (IDLE_HOURS = MAX_DAYS * 24 nên không hết hạn do không dùng).
+// - LastSeenAt chỉ ghi DB khi lần ghi trước đã cách > 5 phút.
 // - Cache kết quả tra session 60s trong bộ nhớ (mỗi instance BE): token bị revoke từ nơi khác
 //   (instance khác / app khác / sửa DB tay) còn dùng được tối đa 60s. Logout trên instance này xóa cache ngay.
 // =========================================================
@@ -30,8 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class ProductionControlSessionService {
 
-	static final int IDLE_HOURS = 12;
-	static final int MAX_DAYS = 7;
+	static final int MAX_DAYS = 30;
+	static final int IDLE_HOURS = MAX_DAYS * 24;
 
 	private static final Duration CACHE_TTL = Duration.ofSeconds(60);
 	private static final Duration TOUCH_INTERVAL = Duration.ofMinutes(5);
