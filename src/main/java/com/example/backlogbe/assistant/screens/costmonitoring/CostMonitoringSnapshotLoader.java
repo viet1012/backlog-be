@@ -1,7 +1,9 @@
 package com.example.backlogbe.assistant.screens.costmonitoring;
 
+import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
+import com.example.backlogbe.dto.costmonitoring.CostMonitoringChartResponse;
 import com.example.backlogbe.logging.RequestTiming;
 import com.example.backlogbe.service.costmonitoring.CostMonitoringService;
 import lombok.extern.slf4j.Slf4j;
@@ -11,7 +13,9 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 // =========================================================
 // Lấy chart Cost Monitoring qua service hiện có theo tham số màn hình.
@@ -37,6 +41,7 @@ public class CostMonitoringSnapshotLoader {
 	private static final int CLEANUP_THRESHOLD = 50;
 
 	private final CostMonitoringService costMonitoringService;
+	private final CostWorkingDateRepository workingDateRepository;
 	private final long ttlNanos;
 
 	private final Map<CacheKey, CacheEntry> cache = new ConcurrentHashMap<>();
@@ -46,9 +51,11 @@ public class CostMonitoringSnapshotLoader {
 
 	public CostMonitoringSnapshotLoader(
 			CostMonitoringService costMonitoringService,
+			CostWorkingDateRepository workingDateRepository,
 			@Value("${cost-monitoring.snapshot-cache-ttl-seconds:180}") long ttlSeconds
 	) {
 		this.costMonitoringService = costMonitoringService;
+		this.workingDateRepository = workingDateRepository;
 		this.ttlNanos = Math.max(0, ttlSeconds) * 1_000_000_000L;
 		log.info("Cost monitoring snapshot cache ttlSeconds={}", Math.max(0, ttlSeconds));
 	}
@@ -72,7 +79,7 @@ public class CostMonitoringSnapshotLoader {
 		LocalDate today = today();
 
 		if (ttlNanos <= 0) {
-			return CostMonitoringSnapshot.of(costMonitoringService.getChart(month, simuWeek), today);
+			return snapshot(month, simuWeek, today);
 		}
 
 		CacheKey key = new CacheKey(
@@ -103,8 +110,7 @@ public class CostMonitoringSnapshotLoader {
 
 			long spStart = System.nanoTime();
 
-			CostMonitoringSnapshot snapshot =
-					CostMonitoringSnapshot.of(costMonitoringService.getChart(month, simuWeek), today);
+			CostMonitoringSnapshot snapshot = snapshot(month, simuWeek, today);
 
 			// Thời gian chạy sp_CostMonitoringChart + map (đối chiếu với SET STATISTICS TIME trên DB)
 			log.info("Cost monitoring snapshot: rid={} month={} simuWeek={} cache={} spMs={} waitMs={}",
@@ -120,6 +126,26 @@ public class CostMonitoringSnapshotLoader {
 			}
 
 			return snapshot;
+		}
+	}
+
+	private CostMonitoringSnapshot snapshot(String month, String simuWeek, LocalDate today) {
+		CostMonitoringChartResponse response = costMonitoringService.getChart(month, simuWeek);
+		return CostMonitoringSnapshot.of(response, today, nonWorkingDays(YearMonth.parse(response.month())));
+	}
+
+	// Ngày nghỉ theo WD_Office = 0 (giống CostMonitoringDetailService.loadNonWorkingDays: target theo ngày của màn hình);
+	// lỗi đọc lịch -> rỗng (tiến độ theo ngày lịch)
+	private Set<LocalDate> nonWorkingDays(YearMonth month) {
+
+		try {
+			return workingDateRepository.findWorkingDays(month.atDay(1), month.atEndOfMonth()).entrySet().stream()
+					.filter(e -> e.getValue().wdOffice() != null && e.getValue().wdOffice() == 0)
+					.map(Map.Entry::getKey)
+					.collect(Collectors.toUnmodifiableSet());
+		} catch (RuntimeException e) {
+			log.warn("Cost monitoring snapshot: cannot load working days error={}", e.getClass().getSimpleName());
+			return Set.of();
 		}
 	}
 

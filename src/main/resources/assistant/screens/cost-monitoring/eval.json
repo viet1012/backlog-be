@@ -739,10 +739,26 @@
   {
     "question": "So sánh vật tư PRESS T&SL với MOLD T&SL",
     "month": "2026-11",
-    "mustContain": ["PRESS T&SL", "MOLD T&SL", "Mã chung"],
+    "mustContain": ["Vật tư tốn tiền nhất: PRESS T&SL là", "MOLD T&SL", "Mã chung"],
     "mustNotContain": [],
     "llmCallCount": 0,
     "answerIntent": "item_compare"
+  },
+  {
+    "question": "Vì sao PRESS T&SL ngày 6/11 chi cao?",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "06/11"],
+    "mustNotContain": ["dự báo cuối tháng", "target bị hạ"],
+    "llmCallCount": 0,
+    "answerIntent": "why_day"
+  },
+  {
+    "question": "Vì sao PRESS T&SL ngày 6/11 chi cao hơn ngày 5/11?",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "06/11", "05/11", "Chi phí trực tiếp"],
+    "mustNotContain": ["dự báo cuối tháng"],
+    "llmCallCount": 0,
+    "answerIntent": "day_compare"
   },
   {
     "question": "Vì sao PRESS T&SL tệ hơn MOLD T&SL?",
@@ -768,7 +784,7 @@
   {
     "question": "Ngày hôm qua, PRESS mua tool nào nhiều nhất?",
     "month": "2026-11",
-    "mustContain": ["PRESS T&SL", "xuất nhiều lần nhất (ngày"],
+    "mustContain": ["PRESS T&SL", "tốn tiền nhất (ngày"],
     "mustNotContain": ["01/11–", "MOLD", "GUIDE"],
     "llmCallCount": 0,
     "answerIntent": "item_most_issued"
@@ -788,8 +804,32 @@
   {
     "question": "Trong tháng này, PRESS T&SL mua những gì nhiều nhất và ngày nào là dùng tiền nhiều nhất?",
     "month": "2026-11",
-    "mustContain": ["xuất nhiều lần nhất", "Ngày chi nhiều nhất"],
+    "mustContain": ["tốn tiền nhất", "Ngày chi nhiều nhất"],
     "mustNotContain": ["MOLD", "GUIDE"],
     "llmCallCount": 0
+  },
+  {
+    "question": "Trong PRESS T&SL đang mua gì nhiều nhất?",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "tốn tiền nhất"],
+    "mustNotContain": ["Xếp hạng theo", "Đứng đầu theo"],
+    "llmCallCount": 0,
+    "answerIntent": "item_most_issued"
+  },
+  {
+    "question": "PRESS T&SL chi gì nhiều nhất?",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "K$"],
+    "mustNotContain": ["Xếp hạng theo", "Đứng đầu theo"],
+    "llmCallCount": 0,
+    "answerIntent": "top_item"
+  },
+  {
+    "question": "MOLD T&SL mua gì mắc nhất?",
+    "month": "2026-11",
+    "mustContain": ["MOLD T&SL", "K$"],
+    "mustNotContain": ["Xếp hạng theo", "Đứng đầu theo"],
+    "llmCallCount": 0,
+    "answerIntent": "top_item"
   }
 ]

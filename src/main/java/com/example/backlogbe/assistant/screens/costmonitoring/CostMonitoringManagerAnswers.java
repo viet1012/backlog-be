@@ -571,8 +571,8 @@ public class CostMonitoringManagerAnswers {
 			sb.append("Actual ").append(CmText.k1(a.act()))
 					.append(day > 0 ? t(lang, " (đến ", " (up to ") + CostMonitoringSnapshot.ddmm(s.month().atDay(day)) + ")" : "")
 					.append(" / FC+Inven ").append(CmText.k1(a.fluct()));
-			if (a.pct() != null) {
-				sb.append(" (").append(CmText.pct1(CmText.r1(a.pct()))).append(")");
+			if (a.usedPct() != null) {
+				sb.append(" (").append(CmText.pct1(a.usedPct())).append(")");
 			}
 			if (!s.monthClosed()) {
 				sb.append(t(lang, "; dự báo: ", "; forecast: ")).append(CmText.estimateBrief(a, lang));
@@ -720,6 +720,11 @@ public class CostMonitoringManagerAnswers {
 		sb.append(t(lang, "thực tế **chưa vượt** (Actual ", "actual spending is **not above** FC+Inven yet (Actual "))
 				.append(CmText.k1(a.act())).append(" / FC+Inven ").append(CmText.k1(a.fluct())).append(")");
 
+		String nearly = CmText.nearlyUsedUp(a, lang);
+		if (nearly != null) {
+			sb.append(t(lang, " nhưng **gần hết**: ", " but **nearly used up**: ")).append(nearly);
+		}
+
 		if (a.estimateEom() == null) {
 			return sb.append(t(lang, "; chưa có dự báo.", "; no forecast yet.")).toString();
 		}
@@ -808,6 +813,12 @@ public class CostMonitoringManagerAnswers {
 						+ CmText.k1(r.a().fluct()) + ").");
 				used.add(r);
 			}
+		}
+
+		// 1b. Chưa vượt nhưng gần hết FC+Inven (gộp 1 điểm)
+		String nearly = nearlyNote(rows, lang);
+		if (!nearly.isEmpty() && points.size() < MAX_POINTS) {
+			points.add(nearly.trim());
 		}
 
 		// 2. Dự báo vượt nhiều nhất theo K$ (+ ngân sách mỗi ngày)
@@ -1162,8 +1173,8 @@ public class CostMonitoringManagerAnswers {
 			Double excess = CmText.r1(a.excessVsPace());
 			sb.append("- **").append(r.name()).append("**: Actual ").append(CmText.k1(a.act()))
 					.append(" / FC+Inven ").append(CmText.k1(a.fluct()));
-			if (a.pct() != null) {
-				sb.append(" (").append(CmText.pct1(a.pct())).append(" FC+Inven)");
+			if (a.usedPct() != null) {
+				sb.append(" (").append(CmText.pct1(a.usedPct())).append(" FC+Inven)");
 			}
 			sb.append(t(lang, "; so với tiến độ ", "; vs pace ")).append(CmText.signedK(excess))
 					.append(CostMonitoringAnswerGuide.positive(excess) ? t(lang, " (chi nhanh hơn)", " (ahead)")
@@ -1184,9 +1195,9 @@ public class CostMonitoringManagerAnswers {
 		}
 
 		sb.append('\n').append('_').append(t(lang,
-				"Đánh giá theo tiến độ (Actual so với FC+Inven × số ngày đã qua / số ngày tháng) và dự báo cuối tháng, không so Actual với "
+				"Đánh giá theo tiến độ (Actual so với FC+Inven × ngày làm việc đã qua / ngày làm việc cả tháng) và dự báo cuối tháng, không so Actual với "
 						+ "FC+Inven cả tháng (mới qua " + s.d() + "/" + s.month().lengthOfMonth() + " ngày). ",
-				"Judged by pace (Actual vs FC+Inven × elapsed days / days in month) and month-end forecast, not Actual vs the full-month "
+				"Judged by pace (Actual vs FC+Inven × working days elapsed / working days in month) and month-end forecast, not Actual vs the full-month "
 						+ "FC+Inven (day " + s.d() + "/" + s.month().lengthOfMonth() + "). ")).append(dataFooter(s, list, lang).substring(1));
 
 		Row first = list.get(0);
@@ -1221,6 +1232,11 @@ public class CostMonitoringManagerAnswers {
 				sb.append("- **").append(r.name()).append("**: Actual ").append(CmText.k1(r.a().act())).append("; ")
 						.append(CmText.versus("FC+Inven", CmText.subR1(r.a().act(), r.a().fluct()), null, lang)).append('\n');
 			}
+		}
+
+		String nearly = nearlyNote(list, lang);
+		if (!nearly.isEmpty()) {
+			sb.append(red.isEmpty() ? nearly : nearly.trim() + "\n");
 		}
 
 		if (!forecastOver.isEmpty()) {
@@ -1422,9 +1438,9 @@ public class CostMonitoringManagerAnswers {
 
 		StringBuilder sb = new StringBuilder(t(lang,
 				"Dự báo cuối tháng = **Estimate**: Actual đến ngày có số mới nhất + PL Simu (chưa có PL thì FC) phân bổ theo "
-						+ "ngày làm việc còn lại, tức giả định từ nay chi đúng kế hoạch. Độ tin cậy phụ thuộc:",
+						+ "lịch nhà máy cho các ngày còn lại, tức giả định từ nay chi đúng kế hoạch. Độ tin cậy phụ thuộc:",
 				"Month-end forecast = **Estimate**: Actual up to the latest day + PL Simu (FC when no PL) spread over the "
-						+ "remaining working days, i.e. it assumes spending follows the plan from now on. Reliability depends on:")).append('\n');
+						+ "remaining days by the factory calendar, i.e. it assumes spending follows the plan from now on. Reliability depends on:")).append('\n');
 
 		sb.append(t(lang, "- Mới qua ", "- Only ")).append(s.d()).append('/').append(s.n())
 				.append(t(lang, " ngày (" + CmText.pct0(elapsed) + " tháng): phần còn lại là ước tính, có thể lệch.",
@@ -1471,7 +1487,7 @@ public class CostMonitoringManagerAnswers {
 						.append(crossSuffix(r, lang)).append(t(lang, ". Thực tế ", ". Actual "));
 			}
 			sb.append(t(lang, "Actual / FC+Inven = ", "Actual / FC+Inven = ")).append(CmText.k1(a.act())).append(" / ")
-					.append(CmText.k1(a.fluct())).append(" ≈ ").append(CmText.pct1(a.pct())).append(" → ")
+					.append(CmText.k1(a.fluct())).append(" ≈ ").append(CmText.pct1(a.usedPct())).append(" → ")
 					.append(a.alreadyOver()
 							? t(lang, "**đã vượt** ", "**already over** ") + CmText.signedK(a.monthResultGap())
 							: t(lang, "**chưa vượt**", "**not over yet**"))
@@ -1835,6 +1851,15 @@ public class CostMonitoringManagerAnswers {
 	}
 
 	// "5/6 khung T&SL / RM dự báo vượt Fluct cuối tháng (tổng phần vượt +50.8 K$); chưa khung nào vượt thực tế."
+	// " **Gần hết FC+Inven (chưa vượt):** PRESS OT (đã dùng 99.2% FC+Inven, chỉ còn 0.3 K$)."; không có -> ""
+	private static String nearlyNote(List<Row> rows, String lang) {
+
+		List<String> names = rows.stream().filter(r -> r.a().nearlyUsedUp())
+				.map(r -> r.name() + " (" + CmText.nearlyUsedUp(r.a(), lang) + ")").toList();
+
+		return names.isEmpty() ? "" : " " + CmText.nearlyUsedUpWarning(names, lang);
+	}
+
 	private static String conclusionSentence(List<Row> rows, List<Row> flagged, String lang) {
 
 		long already = rows.stream().filter(r -> r.a().alreadyOver()).count();
@@ -1842,7 +1867,8 @@ public class CostMonitoringManagerAnswers {
 
 		if (flagged.isEmpty()) {
 			return t(lang, "Không khung " + costs + " nào dự báo vượt FC+Inven cuối tháng; chưa khung nào vượt thực tế.",
-					"No " + costs + " frame is forecast above FC+Inven at month-end; none is above FC+Inven yet.");
+					"No " + costs + " frame is forecast above FC+Inven at month-end; none is above FC+Inven yet.")
+					+ nearlyNote(rows, lang);
 		}
 
 		double total = sumR1(flagged.stream().filter(r -> CostMonitoringAnswerGuide.positive(r.a().estimateOver())).toList(),
@@ -1854,7 +1880,8 @@ public class CostMonitoringManagerAnswers {
 						+ CmText.signedK(total) + ")")
 				+ (already == 0
 				? t(lang, "; chưa khung nào vượt thực tế.", "; none is above FC+Inven in actual spending yet.")
-				: t(lang, "; " + already + " khung đã vượt thực tế.", "; " + already + " already above FC+Inven."));
+				: t(lang, "; " + already + " khung đã vượt thực tế.", "; " + already + " already above FC+Inven."))
+				+ nearlyNote(rows, lang);
 	}
 
 	private static String highestSentence(List<Row> rows, String lang) {

@@ -1,0 +1,12 @@
+{
+    // Không ghi mật khẩu / API key vào file này.
+
+    // Tham số mặc định khi chạy BE từ VS Code mà cấu hình launch không có vmArgs (nút Run, Spring Boot Dashboard,
+    // cấu hình VS Code tự tạo): profile dev, dùng chứng chỉ của Windows để gọi Claude API, tắt job nhập OT.
+    "java.debug.settings.vmArgs": "-Dspring.profiles.active=dev -Djavax.net.ssl.trustStoreType=Windows-ROOT -Dcost-monitoring.ot.share-cron=-",
+
+    // Giá trị mặc định của extension + Windows-ROOT: để VS Code tự tải được thư viện Maven qua mạng công ty
+    // (không có thì pom.xml báo "PKIX path building failed").
+    "java.jdt.ls.vmargs": "-XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx2G -Xms100m -Xlog:disable -Djavax.net.ssl.trustStoreType=Windows-ROOT",
+    "xml.server.vmargs": "-Xmx64M -Djavax.net.ssl.trustStoreType=Windows-ROOT"
+}

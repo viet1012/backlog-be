@@ -121,7 +121,7 @@ public final class CmText {
 		StringBuilder budget = new StringBuilder(t(lang, "Ngân sách còn lại mỗi ngày=", "Remaining budget per day="));
 		budget.append(a.remainingPerDay() == null ? noData(lang) : signedRate(a.remainingPerDay(), lang))
 				.append(t(lang, "; Nhịp target mỗi ngày=", "; Target daily rate="))
-				.append(a.fluctDailyRate() == null ? noData(lang) : rate(a.fluctDailyRate(), lang) + " (FC+Inven / N)");
+				.append(a.fluctDailyRate() == null ? noData(lang) : rate(a.fluctDailyRate(), lang) + t(lang, " (FC+Inven / N, theo ngày lịch)", " (FC+Inven / N, calendar days)"));
 
 		String compare = budgetVsRate(a.remainingPerDay(), a.fluctDailyRate(), lang);
 		if (!compare.isEmpty()) {
@@ -440,11 +440,13 @@ public final class CmText {
 	private static final int ITEM_NAME_MAX = 40;
 
 	// "Tên (Code)"; tên lấy từ [Text], cắt tối đa 40 ký tự (+ "…").
+	// "*" trong tên (kích thước "455*150*228.60MM") -> "×": FE hiển thị markdown, "*…*" thành in nghiêng và mất dấu
+	// (2026-12-16 hiện "455150228.60MM").
 	// Thiếu tên -> chỉ Code; thiếu Code -> chỉ tên; thiếu cả 2 -> "(trống)" / "(blank)".
 	public static String itemLabel(String code, String name, String lang) {
 
 		String c = clean(code);
-		String n = clean(name);
+		String n = clean(name).replace('*', '×');
 
 		if (n.length() > ITEM_NAME_MAX) {
 			n = n.substring(0, ITEM_NAME_MAX).trim() + "…";
@@ -615,6 +617,25 @@ public final class CmText {
 		return t(lang, "cuối tháng khoảng ", "month-end about ") + k1(a.estimateEom()) + paren
 				+ "; " + versus("FC+Inven", a.estimateOver(), a.estimateOverPct(), lang)
 				+ "; " + versus("FC", a.estimateOverFc(), null, lang);
+	}
+
+	// "đã dùng 99.2% FC+Inven, chỉ còn 0.3 K$" (CostMonitoringAssessment.nearlyUsedUp); không phải -> null
+	public static String nearlyUsedUp(CostMonitoringAssessment a, String lang) {
+
+		if (!a.nearlyUsedUp()) {
+			return null;
+		}
+
+		return t(lang, "đã dùng ", "") + pct1(a.usedPct())
+				+ t(lang, " FC+Inven, chỉ còn ", " of FC+Inven used, only ") + k1(subR1(a.fluct(), a.act()))
+				+ t(lang, "", " left");
+	}
+
+	// "**Gần hết FC+Inven (chưa vượt):** PRESS OT (đã dùng 99.2% FC+Inven, chỉ còn 0.3 K$)."; không khung nào -> ""
+	public static String nearlyUsedUpWarning(List<String> frames, String lang) {
+		return frames.isEmpty() ? ""
+				: t(lang, "**Gần hết FC+Inven (chưa vượt):** ", "**FC+Inven nearly used up (not over yet):** ")
+				+ String.join(", ", frames) + ".";
 	}
 
 	// Ghi chú khi 2 cách dự báo trái chiều (CostMonitoringAssessment.projectionsDisagree):

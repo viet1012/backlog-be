@@ -9,6 +9,7 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 // =========================================================
 // Dữ liệu chart Cost Monitoring của 1 tháng + các giá trị dẫn xuất
@@ -17,6 +18,8 @@ import java.util.Map;
 // D: ngày (trong tháng) mới nhất có Actual ở bất kỳ khung nào.
 //    Chưa có Actual nào -> số ngày đã qua theo lịch (dFromActual = false).
 // N: số ngày trong tháng.
+// nonWorkingDays: ngày nghỉ trong tháng (WD_Office = 0, cùng lịch với target theo ngày của màn hình chi tiết);
+//    rỗng (không đọc được lịch) -> coi mọi ngày là ngày làm việc.
 // monthClosed(): tháng đang xem < tháng hiện tại, hoặc D = N.
 // =========================================================
 public record CostMonitoringSnapshot(
@@ -25,7 +28,8 @@ public record CostMonitoringSnapshot(
 		LocalDate today,
 		int d,
 		int n,
-		boolean dFromActual
+		boolean dFromActual,
+		Set<LocalDate> nonWorkingDays
 ) {
 
 	public static final List<String> DIVS = List.of("PRESS", "MOLD", "GUIDE");
@@ -55,6 +59,14 @@ public record CostMonitoringSnapshot(
 			CostMonitoringChartResponse response,
 			LocalDate today
 	) {
+		return of(response, today, Set.of());
+	}
+
+	public static CostMonitoringSnapshot of(
+			CostMonitoringChartResponse response,
+			LocalDate today,
+			Set<LocalDate> nonWorkingDays
+	) {
 
 		YearMonth month = YearMonth.parse(response.month());
 		int n = month.lengthOfMonth();
@@ -71,10 +83,10 @@ public record CostMonitoringSnapshot(
 		}
 
 		if (latestActual != null && YearMonth.from(latestActual).equals(month)) {
-			return new CostMonitoringSnapshot(response, month, today, latestActual.getDayOfMonth(), n, true);
+			return new CostMonitoringSnapshot(response, month, today, latestActual.getDayOfMonth(), n, true, nonWorkingDays);
 		}
 
-		return new CostMonitoringSnapshot(response, month, today, elapsedDays(month, today), n, false);
+		return new CostMonitoringSnapshot(response, month, today, elapsedDays(month, today), n, false, nonWorkingDays);
 	}
 
 	// Tháng hiện tại -> ngày hôm nay; tháng đã qua -> N; tháng tương lai -> 0
@@ -93,6 +105,35 @@ public record CostMonitoringSnapshot(
 	// Tháng đã kết thúc: tháng đang xem < tháng hiện tại, hoặc D = N
 	public boolean monthClosed() {
 		return month.isBefore(YearMonth.from(today)) || d >= n;
+	}
+
+
+	// =========================================================
+	// NGÀY LÀM VIỆC (tiến độ) – cùng cách tính CostMonitoringDetailService.buildPace ("FC+Inven MTD" trên màn hình)
+	// =========================================================
+
+	// Số ngày làm việc cả tháng (≥ 1)
+	public int workingDays() {
+		return Math.max(1, workingDaysTo(n));
+	}
+
+	// Số ngày làm việc từ ngày 1 đến hết ngày day
+	public int workingDaysTo(int day) {
+
+		int count = 0;
+
+		for (int i = 1; i <= Math.min(day, n); i++) {
+			if (!nonWorkingDays.contains(month.atDay(i))) {
+				count++;
+			}
+		}
+
+		return count;
+	}
+
+	// Phần tháng đã qua theo ngày làm việc (0..1)
+	public double elapsedShare(int day) {
+		return (double) workingDaysTo(day) / workingDays();
 	}
 
 

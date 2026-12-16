@@ -245,7 +245,8 @@ final class CostMonitoringIntentClassifier {
 			}
 		}
 		if (!ranking.isEmpty()
-				&& (!found(f, DETAIL).isEmpty() || DailySeriesPrefetchRule.isDailyQuestion(question))) {
+				&& (!found(f, DETAIL).isEmpty() || CostMonitoringItemAnswers.asksWhatThing(f)
+				|| DailySeriesPrefetchRule.isDailyQuestion(question))) {
 			ignored.add("ranking: " + String.join("|", ranking) + " (vật tư / theo ngày)");
 		} else {
 			put(matched, Signal.RANKING, ranking);

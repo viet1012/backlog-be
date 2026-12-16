@@ -1,0 +1,36 @@
+{
+    // Không ghi mật khẩu / API key vào file này (để trong config/application.properties).
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // Đứng đầu = nút Run dùng cấu hình này. Tắt job nhập OT để máy dev không ghi vào DB
+            "type": "java",
+            "name": "BE dev (tắt job OT)",
+            "request": "launch",
+            "mainClass": "com.example.backlogbe.BacklogBeApplication",
+            "projectName": "com.example-backlog-be",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            // Windows-ROOT: Java dùng chứng chỉ của Windows (có chứng chỉ mạng công ty), cần để gọi Claude API
+            "vmArgs": "-Dspring.profiles.active=dev -Djavax.net.ssl.trustStoreType=Windows-ROOT -Dcost-monitoring.ot.share-cron=-"
+        },
+        {
+            "type": "java",
+            "name": "BE dev (có job OT)",
+            "request": "launch",
+            "mainClass": "com.example.backlogbe.BacklogBeApplication",
+            "projectName": "com.example-backlog-be",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "vmArgs": "-Dspring.profiles.active=dev -Djavax.net.ssl.trustStoreType=Windows-ROOT"
+        },
+        {
+            // VS Code tự tạo; tham số lấy từ java.debug.settings.vmArgs trong .vscode/settings.json
+            "type": "java",
+            "name": "BacklogBeApplication",
+            "request": "launch",
+            "mainClass": "com.example.backlogbe.BacklogBeApplication",
+            "projectName": "com.example-backlog-be"
+        }
+    ]
+}

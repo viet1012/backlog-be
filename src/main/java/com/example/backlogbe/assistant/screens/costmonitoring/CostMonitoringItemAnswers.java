@@ -82,7 +82,8 @@ public class CostMonitoringItemAnswers {
 					+ "|su dung nhieu|lay nhieu|nhieu lan nhat|thuong xuyen nhat|thuong xuyen|so luong nhieu nhat"
 					+ "|so luong lon nhat|most purchased|most bought|bought the most|bought most|most used|used the most"
 					+ "|most often|most frequently|highest quantity|largest quantity"
-					+ "|buy the most|buys the most|purchase the most|purchased the most|use the most|uses the most");
+					+ "|buy the most|buys the most|purchase the most|purchased the most|use the most|uses the most"
+					+ "|buying the most|purchasing the most|using the most");
 	// Động từ mua / xuất / dùng tách khỏi "nhiều nhất" bởi tối đa 4 từ: "mua tool nào nhiều nhất", "xuất vật tư gì nhiều
 	// nhất" (audit 2026-11-18: "Ở tháng trước PRESS mua tool nào nhiều nhất" không khớp ISSUE_MOST -> rơi xuống template
 	// xếp hạng khung tháng trước). "dung cu" (dụng cụ) không phải động từ "dùng".
@@ -94,6 +95,21 @@ public class CostMonitoringItemAnswers {
 	private static final Pattern BUY = CostMonitoringQuestion.word("mua|purchase|purchased|bought|buy|lay|xuat|dung");
 	private static final Pattern WHAT_THINGS = CostMonitoringQuestion.word(
 			"nhung gi|cai gi|thu gi|nhung thu gi|nhung mon gi|mon gi|what items|what things|what did");
+	// Hỏi MÓN GÌ mà không có từ "vật tư": "mua gì nhiều nhất", "chi vào gì nhiều nhất", "mua nhiều nhất là gì"
+	// (audit 2026-12-16: "Trong PRESS T&SL đang mua gì nhiều nhất?" bị trả xếp hạng khung). Không tính "chi phí gì", "chi tiết gì",
+	// "tồn kho gì", "dụng cụ gì" (có từ khóa riêng) và câu hỏi khung / bộ phận / ngày nào.
+	private static final String THING_VERB =
+			"(?:mua|xuat|dung(?! cu)|lay|xai|chi(?! phi| tiet)|ton(?! kho)|tieu)";
+	private static final String THING = "(?:gi|(?:mon|cai|hang|do) nao)";
+	private static final Pattern WHAT_THING = CostMonitoringQuestion.word(
+			THING_VERB + "(?:\\s+[^\\s?]+){0,3}?\\s+" + THING
+					+ "|" + THING_VERB + "(?:\\s+[^\\s?]+){0,4}?\\s+nhieu (?:lan )?nhat (?:la )?(?:(?:nhung |mon |cai |hang |do )?gi|"
+					+ "(?:mon|cai|hang|do) nao)"
+					+ "|what (?:is|are|does|do|did|has|have)(?:\\s+[^\\s?]+){1,4}?\\s+"
+					+ "(?:buy|buying|bought|purchase|purchasing|purchased|spend|spending|spent|use|using|used)");
+	private static final Pattern SUPERLATIVE = CostMonitoringQuestion.word("nhat|most|top");
+	private static final Pattern FRAME_OR_DAY_ASK = CostMonitoringQuestion.word(
+			"(?:khung|chart|bo phan|xuong|ben|ong|ngay|hom|tuan|thang) nao|loai chi phi|which (?:division|department|chart|frame|day)");
 	private static final Pattern EXCEED =CostMonitoringQuestion.word("vuot|exceed|exceeds|over|cap nhat|update|updated");
 	private static final Pattern PRICE_WORD = CostMonitoringQuestion.word(
 			"don gia|thay doi gia|tang gia|giam gia|bien dong gia|gia ca|muc gia|gia mua|gia nhap|gia xuat|gia vat tu"
@@ -220,7 +236,7 @@ public class CostMonitoringItemAnswers {
 		String text;
 		try {
 			text = day != null
-					? mostIssuedDay(frames, safe, day, lang)
+					? mostIssuedDay(frames, safe, day, byAmount(f), lang)
 					: answer(kind, question, f, frames, safe, MOST_ISSUED.equals(kind) ? range : null, lang);
 		} catch (RuntimeException e) {
 			log.warn("Assistant item answer failed kind={} error={}", kind, e.getClass().getSimpleName());
@@ -253,7 +269,7 @@ public class CostMonitoringItemAnswers {
 		}
 
 		return new AnswerGuide(null, false, kind, text, suggestions(kind, lang),
-				"item=" + kind + (otherMonth ? "; month=" + asked : "") + (day != null ? "; day=" + day : "")
+				"item=" + kind + (MOST_ISSUED.equals(kind) ? "; sort=" + (byAmount(f) ? "amount" : "count") : "") + (otherMonth ? "; month=" + asked : "") + (day != null ? "; day=" + day : "")
 						+ (range != null ? "; range=" + range.from() + ".." + range.to() : "") + "; template=yes");
 	}
 
@@ -284,6 +300,22 @@ public class CostMonitoringItemAnswers {
 				|| CODE.matcher(question.toUpperCase(Locale.ROOT)).find());
 	}
 
+	// Câu hỏi "… gì … nhất" nhắm tới món hàng, không phải xếp hạng khung (f: câu đã fold)
+	static boolean asksWhatThing(String f) {
+		return SUPERLATIVE.matcher(f).find() && WHAT_THING.matcher(f).find() && !FRAME_OR_DAY_ASK.matcher(f).find();
+	}
+
+	// "mua … nhiều nhất" = tốn tiền nhất (người dùng xác nhận 2026-12-16); "nhiều lần / thường xuyên / số lượng", "xuất / dùng
+	// nhiều nhất" = theo số lần xuất như cũ
+	private static final Pattern BUY_WORD = CostMonitoringQuestion.word(
+			"mua|buy|buys|buying|bought|purchase|purchases|purchasing|purchased");
+	private static final Pattern COUNT_WORD = CostMonitoringQuestion.word(
+			"nhieu lan|may lan|so lan|thuong xuyen|so luong|most often|frequently|most frequent|quantity|how many times");
+
+	static boolean byAmount(String f) {
+		return BUY_WORD.matcher(f).find() && !COUNT_WORD.matcher(f).find();
+	}
+
 	private static boolean issueMost(String f) {
 		return ISSUE_MOST.matcher(f).find() || ISSUE_MOST_SPLIT.matcher(f).find();
 	}
@@ -306,7 +338,7 @@ public class CostMonitoringItemAnswers {
 				&& (item || code || BUY.matcher(f).find())) {
 			return ITEM_WHEN;
 		}
-		if (issueMost(f) && item) {
+		if (issueMost(f) && (item || asksWhatThing(f))) {
 			return MOST_ISSUED;
 		}
 		if (ANOMALY.matcher(f).find() && (item || DETAIL_WORD.matcher(f).find())) {
@@ -324,7 +356,7 @@ public class CostMonitoringItemAnswers {
 		boolean allowTop = issueMost(f) || (MOST.matcher(f).find() && ITEM_WORD.matcher(f).find());
 
 		return switch (kind) {
-			case MOST_ISSUED -> mostIssued(frames, params, span, lang);
+			case MOST_ISSUED -> mostIssued(frames, params, span, null, byAmount(f), lang);
 			case ITEM_WHEN -> {
 				Found found = resolve(question, frames, params, allowTop);
 				yield found == null ? null : itemWhen(found, params, lang);
@@ -598,18 +630,13 @@ public class CostMonitoringItemAnswers {
 
 	// Tháng đang xem (ItemInsightTool)
 	String mostIssued(List<CostMonitoringFocus> frames, Map<String, String> params, String lang) {
-		return mostIssued(frames, params, null, lang);
-	}
-
-	// span != null: cả khoảng nhiều tháng (dòng đầu ghi rõ các tháng); null: tháng đang xem tới mốc actual
-	String mostIssued(List<CostMonitoringFocus> frames, Map<String, String> params, MonthRange span, String lang) {
-		return mostIssued(frames, params, span, null, lang);
+		return mostIssued(frames, params, null, null, false, lang);
 	}
 
 	// Đúng 1 ngày: ngày chưa có dòng xuất ở mọi khung (vd RM chậm 1 ngày, ngày nghỉ) -> nói rõ, không lấy cả tháng
-	String mostIssuedDay(List<CostMonitoringFocus> frames, Map<String, String> params, LocalDate day, String lang) {
+	String mostIssuedDay(List<CostMonitoringFocus> frames, Map<String, String> params, LocalDate day, boolean byAmount, String lang) {
 
-		String text = mostIssued(frames, params, null, day, lang);
+		String text = mostIssued(frames, params, null, day, byAmount, lang);
 		if (text != null) {
 			return text;
 		}
@@ -623,8 +650,11 @@ public class CostMonitoringItemAnswers {
 						+ (rm ? " (RM is recorded 1 day later)" : " (may be a day off or data not updated yet)") + ".");
 	}
 
+	// span != null: cả khoảng nhiều tháng (dòng đầu ghi rõ các tháng); null: tháng đang xem tới mốc actual
 	// day != null: chỉ đúng ngày đó (tiêu đề ghi ngày, không phải kỳ cả tháng)
-	private String mostIssued(List<CostMonitoringFocus> frames, Map<String, String> params, MonthRange span, LocalDate day, String lang) {
+	// byAmount: xếp theo thành tiền ("mua gì nhiều nhất"); false: theo số lần xuất
+	private String mostIssued(List<CostMonitoringFocus> frames, Map<String, String> params, MonthRange span, LocalDate day,
+							  boolean byAmount, String lang) {
 
 		StringBuilder sb = new StringBuilder();
 		int limit = frames.size() == 1 ? 5 : 3;
@@ -663,9 +693,10 @@ public class CostMonitoringItemAnswers {
 
 			Period p = periodOf.apply(frame);
 			List<CostItemStatDto> list = stats(frame, p).stream()
-					.filter(s -> s.lines() > 0)
-					.sorted(Comparator.comparingInt(CostItemStatDto::lines).reversed()
-							.thenComparing(s -> -nz(s.amountK())))
+					.filter(s -> s.lines() > 0 && (!byAmount || nz(s.amountK()) > 0))
+					.sorted(byAmount
+							? Comparator.comparingDouble((CostItemStatDto s) -> -nz(s.amountK()))
+							: Comparator.comparingInt(CostItemStatDto::lines).reversed().thenComparing(s -> -nz(s.amountK())))
 					.limit(limit)
 					.toList();
 
@@ -675,16 +706,18 @@ public class CostMonitoringItemAnswers {
 			blocks++;
 
 			sb.append("**").append(frame.div()).append(' ').append(frame.cost()).append("**")
-					.append(t(lang, " – xuất nhiều lần nhất (", " – most frequently issued ("))
+					.append(byAmount ? t(lang, " – vật tư tốn tiền nhất (", " – top items by amount (")
+							: t(lang, " – xuất nhiều lần nhất (", " – most frequently issued ("))
 					.append(day != null ? t(lang, "ngày ", "on ") + CostMonitoringSnapshot.ddmm(day) + " ("
 							+ DailySeriesTool.weekday(day.getDayOfWeek(), lang) + ")" : p.range()).append("):\n");
 
 			int i = 0;
 			for (CostItemStatDto s : list) {
+				String times = s.lines() + t(lang, " lần / ", " times / ") + s.days() + t(lang, " ngày", " days");
+				String quantity = t(lang, "SL ", "qty ") + qty(s.qty(), s.qtyUnit());
 				sb.append(++i).append(". **").append(CmText.itemLabel(s.code(), s.name(), lang)).append("**: ")
-						.append(s.lines()).append(t(lang, " lần / ", " times / ")).append(s.days()).append(t(lang, " ngày", " days"))
-						.append("; ").append(t(lang, "SL ", "qty ")).append(qty(s.qty(), s.qtyUnit()))
-						.append("; ").append(k2(s.amountK()));
+						.append(byAmount ? "**" + k2(s.amountK()) + "**; " + quantity + "; " + times
+								: times + "; " + quantity + "; " + k2(s.amountK()));
 				if (s.avgPrice() != null) {
 					sb.append("; ").append(t(lang, "đơn giá TB ", "avg unit price ")).append(price(s.avgPrice(), s.qtyUnit()));
 				}
@@ -696,7 +729,21 @@ public class CostMonitoringItemAnswers {
 			double frameTotal = all.stream().mapToDouble(s -> Math.max(0, nz(s.amountK()))).sum();
 			double listTotal = list.stream().mapToDouble(s -> Math.max(0, nz(s.amountK()))).sum();
 			CostItemStatDto topAmt = all.stream().max(Comparator.comparingDouble(s -> nz(s.amountK()))).orElse(null);
-			if (frameTotal > 0 && topAmt != null) {
+			if (byAmount && frameTotal > 0) {
+				// Số lần: nêu mã xuất nhiều lần nhất để so (thường là vật tư tiêu hao giá trị nhỏ)
+				CostItemStatDto often = all.stream().filter(s -> s.lines() > 0)
+						.max(Comparator.comparingInt(CostItemStatDto::lines)).orElse(null);
+				sb.append(t(lang, "→ **Nhận định:** ", "→ **Assessment:** ")).append(list.size())
+						.append(t(lang, " mã trên chiếm ", " codes above are "))
+						.append(String.format(Locale.ROOT, "%.0f%%", listTotal / frameTotal * 100))
+						.append(t(lang, " chi phí trực tiếp của khung", " of the frame's direct cost"));
+				if (often != null && !list.contains(often)) {
+					sb.append(t(lang, "; xuất nhiều lần nhất là **", "; most frequently issued is **"))
+							.append(CmText.itemLabel(often.code(), often.name(), lang)).append("** (").append(often.lines())
+							.append(t(lang, " lần, chỉ ", " times, only ")).append(k2(often.amountK())).append(')');
+				}
+				sb.append(".\n");
+			} else if (frameTotal > 0 && topAmt != null) {
 				double listShare = listTotal / frameTotal * 100;
 				sb.append(t(lang, "→ **Nhận định:** ", "→ **Assessment:** ")).append(list.size())
 						.append(t(lang, " mã xuất nhiều lần nhất chiếm ", " most frequently issued codes are "))
@@ -725,7 +772,9 @@ public class CostMonitoringItemAnswers {
 			return null;
 		}
 
-		sb.append('_').append(t(lang,
+		sb.append('_').append(byAmount ? t(lang,
+				"Tiêu chí: thành tiền. Xếp theo số lần xuất: hỏi \"Vật tư nào xuất nhiều lần nhất\". ",
+				"Criterion: amount. By number of issues: ask \"Which items are issued most often\". ") : t(lang,
 				"Tiêu chí: số lần xuất kho (số dòng giao dịch); số lượng khác đơn vị nên không xếp chung theo số lượng. "
 						+ "Xếp theo thành tiền: hỏi \"Vật tư nào chi nhiều nhất\". ",
 				"Criterion: number of issue lines; quantities have different units so they are not ranked together. "
