@@ -80,6 +80,47 @@ flowchart LR
 
 ## 3. Nguồn dữ liệu
 
+### 3.1. Số nào lấy từ bảng nào
+
+| Số trên màn hình | Bảng | Cột |
+|---|---|---|
+| FC, BP | `F2_PL_TGT` | `KUsd`, với `DataType` = `FC` / `BP` |
+| PL Simu | `F2_PL_TGT` | `KUsd`, với `DataType` = `Simu_W1`..`Simu_W5` |
+| Ratio | `F2_Working_Date` | `Adj_Ratio_PR` / `Adj_Ratio_MO` / `Adj_Ratio_GU` |
+| FC+Inven | `F2_PL_TGT` + `F2_Working_Date` | FC × (1 + Ratio) |
+| PL lũy kế | `F2_PL_TGT` + `F2_Working_Date` | PL chia theo ngày làm việc `WD_All` |
+| Actual T&SL | `CostTool` + `CostCenterMaster` | `Amount` theo `UsedDate`; bộ phận tra từ `PLcostcentername` |
+| Actual RM | `CostRm` + `CostCenterMaster` + `CostCodeMaster` | `Amount` theo `UsedDate`; bộ phận tra từ `PLcostcentername`, rồi `Code` |
+| Actual OT | `CostOtDaily` | `AmtKUsd` theo `D`, `SubDiv` |
+| Estimate | Các bảng của Actual + PL (không có PL thì FC) | Tính ra, không có cột sẵn |
+| Target theo ngày làm việc, ngày nghỉ | `F2_PL_TGT` + `F2_Working_Date` | FC, FC+Inven chia theo `WD_Office` |
+| Bảng giao dịch (drawer, Excel) | `CostTool` (T&SL), `CostRm` (RM) | Xem bảng dưới |
+
+Cột của bảng giao dịch:
+
+| Field API | Cột nguồn |
+|---|---|
+| `date` | `UsedDate` (`yyyyMMdd`) |
+| `code`, `name`, `category` | `Code`, `Text`, `Category` |
+| `qty`, `qtyUnit` | `Qty`, `QtyUnit` |
+| `unitPrice` | `CostTool.EnddingUnitPrice` (tên cột trên DB viết 2 chữ "d"), `CostRm.EndingUnitPrice` |
+| `amount`, `amountK` | `Amount`, `Amount` / 1000 |
+| `costCenter`, `costCenterName` | `PLcostcenter`, `PLcostcentername` |
+| `machine` | `Machine` |
+
+### 3.2. API nào đọc bảng nào
+
+| API | Đọc từ |
+|---|---|
+| `/chart` | `sp_CostMonitoringChart` → `F2_PL_TGT`, `F2_Working_Date` và `fn_CostActualDaily` → `CostTool`, `CostRm`, `CostOtDaily`, 2 bảng master |
+| `/detail` | Như `/chart`, thêm đọc trực tiếp `F2_Working_Date` (Ratio, ngày nghỉ) và `CostTool` / `CostRm` (giao dịch) |
+| `/detail/transactions`, `/facets`, `/export` | T&SL: `CostTool` + `CostCenterMaster`. RM: `CostRm` + `CostCenterMaster` + `CostCodeMaster`. OT: không đọc bảng nào |
+| `/months`, `/pl-weeks` | `F2_PL_TGT` |
+| `/ot/status` | `CostOtDaily` |
+| `/ot/import`, `/ot/import-from-share` | Đọc file Excel, **ghi** vào `CostOtDaily` (bảng duy nhất BE ghi) |
+
+### 3.3. Danh sách bảng
+
 | Bảng | Nội dung | Ai cập nhật |
 |---|---|---|
 | `[F2Database].dbo.F2_PL_TGT` | FC, BP, PL Simu theo tháng (`Month` dạng `2026.10`) | Ngoài repo (cần xác nhận) |
