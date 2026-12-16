@@ -174,6 +174,7 @@ Câu trả lời template vẫn không gọi LLM nào, không tốn token.
    `-Djavax.net.ssl.trustStoreType=Windows-ROOT`; container Linux thì import CA công ty vào truststore của JRE. Không tắt xác thực TLS.
 4. Máy dev: điền `assistant.claude.enabled`, `api-key`, `audit-db.password` vào `config/application.properties` ở thư mục gốc repo
    (Spring Boot tự đọc khi chạy từ thư mục này; git bỏ qua, không nằm trong file jar).
+   File mẫu: [application.properties.example](application.properties.example) – copy sang `config/` rồi mới điền, không điền vào file mẫu.
    Server: đặt 3 biến môi trường `ANTHROPIC_API_KEY`, `CLAUDE_AUDIT_DB_PASSWORD`, `ASSISTANT_CLAUDE_ENABLED=true`. Với Docker dùng
    `--env-file` trỏ tới file chỉ quản trị đọc được, không viết key vào file `.bat`.
 5. Profile `dev`: chạy eval khi tắt và khi bật Claude, so kết quả rồi mới mở cho người dùng. Eval có Claude tốn tiền thật.

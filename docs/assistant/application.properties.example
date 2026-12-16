@@ -1,0 +1,17 @@
+# FILE MAU - KHONG dien key / mat khau that vao file nay (file nay nam tren git).
+#
+# Cach dung (may dev):
+#   1. Tao folder "config" o thu muc goc repo (git da bo qua folder nay).
+#   2. Copy file nay vao do, doi ten thanh "application.properties".
+#   3. Dien 2 dong con trong ben duoi trong file vua copy, roi chay lai BE.
+# Server / Docker: khong dung file nay, dat bien moi truong
+#   ASSISTANT_CLAUDE_ENABLED=true, ANTHROPIC_API_KEY, CLAUDE_AUDIT_DB_PASSWORD
+
+# true = dung Claude cho man hinh duoc phep; false = chi dung LM Studio
+assistant.claude.enabled=true
+
+# API key Claude cua workspace SPC-KVH
+assistant.claude.api-key=
+
+# Mat khau DB audit (IT Infra cap). Mat khau co dau \ thi viet thanh \\
+assistant.claude.audit-db.password=
