@@ -436,7 +436,11 @@ Tối đa 2 câu động, mỗi khung tối đa 1 câu; phần còn lại là c�
 
 ## 6. API
 
-Không yêu cầu token (giống các API hiện có), `@CrossOrigin(*)`.
+Token và quyền: [docs/auth/README.md](../auth/README.md). `/api/cost-monitoring` cần quyền `COST_MONITORING` (`V` xem, `X` xuất / nạp OT),
+`/api/assistant` chỉ cần đăng nhập. Khi `auth.enforce=false` (hiện tại), thiếu token / quyền vẫn cho qua và ghi log.
+CORS cấu hình chung ở `CorsConfig` (`app.cors.allowed-origins`).
+
+Tài liệu đầy đủ của `/api/cost-monitoring`: [docs/cost-monitoring/README.md](../cost-monitoring/README.md).
 
 ### `GET /api/cost-monitoring/chart`
 
@@ -457,7 +461,7 @@ Field cũ giữ nguyên (thêm field, không phá hợp đồng). Tháng đã k�
 ### `GET /api/cost-monitoring/detail` (drawer 1 ô, không thuộc trợ lý nhưng dùng chung tính toán)
 
 Tham số: `div` (PR|MO|Guide), `chart` (OT|T&SL|RM; URL-encode `T%26SL`) – cùng mã với `/chart`, response trả lại `div` / `chart` cùng mã, `month` (yyyy-MM, trống = tháng hiện tại),
-`simuWeek`, `date` (yyyy-MM-dd trong tháng, chỉ lọc transactions), `page` (0-based), `size` (1..200, mặc định 50),
+`simuWeek`, `date` (yyyy-MM-dd trong tháng, chỉ lọc transactions), `page` (0-based), `size` (1..1000, mặc định 50),
 `refresh` (như `/chart`).
 Sai / thiếu → 400 `{status, message}`, vd "div must be one of PR, MO, Guide." / "chart must be one of OT, T&SL, RM."
 
@@ -469,7 +473,8 @@ Sai / thiếu → 400 `{status, message}`, vd "div must be one of PR, MO, Guide.
 - `transactions`: `CostTool` (T&SL) / `CostRm` (RM), cùng bộ lọc `fn_CostActualDaily`, chỉ cost center trực tiếp của bộ phận;
   kỳ = ngày 1 → `asOfDate` (hoặc đúng `date`); sort thành tiền giảm dần; `totalElements`, `totalPages`, `totalAmountK`,
   `allocationK` (= Actual − tổng trực tiếp: phân bổ F2 / HT2 / HT-G + điều chỉnh). Mỗi dòng: `date`, `code`, `name`, `category`,
-  `qty`, `qtyUnit`, `unitPrice`, `amount` ($), `amountK`, `costCenter`, `costCenterName`, `machine`.
+  `qty`, `qtyUnit`, `unitPrice`, `amount` ($), `amountK`, `costCenter`, `costCenterName`, `machine`, `returns` (cặp xuất / trả kho, `null` = không có).
+- `nonWorkingDays`, `pace`: ngày nghỉ và target phân bổ theo ngày làm việc (lịch `WD_Office`).
 - OT: KPI / `daily` như T&SL, RM khi tháng đã nạp Actual OT (chưa nạp → chỉ FC / Fluct / Ratio); `transactions` luôn rỗng.
 
 ### Nạp Actual OT (`/api/cost-monitoring/ot/*`)
@@ -821,7 +826,7 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 - **OT**: Actual chỉ có khi đã nạp file Daily Cost monitoring (theo đợt, có thể trễ hơn T&SL); không có chi tiết vật tư /
   máy / cost center, nên câu hỏi vật tư, "vì sao" theo khoảng nhiều tháng, so cùng kỳ theo vật tư chỉ tính T&SL, RM.
 - **Chưa có doanh số / tồn kho chi tiết**: chỉ có Ratio; không giải thích được Ratio đổi do doanh số hay tồn kho.
-- **Endpoint public**: `/api/assistant/*` không yêu cầu token, `@CrossOrigin(*)`; chỉ có rate limit theo IP (trong bộ nhớ, mỗi instance tính riêng).
+- **Chưa bắt buộc đăng nhập**: `auth.enforce=false` nên `/api/assistant/*` vẫn gọi được khi không có token; rate limit theo IP (trong bộ nhớ, mỗi instance tính riêng).
 - **Model 20B yếu suy luận nhiều bước**: vì vậy kết luận được tính sẵn bằng code; câu hỏi cần kết hợp nhiều tool / nhiều tháng dễ sai hơn.
 - `get_top_items` / câu trả lời tra cứu chỉ tính cost center trực tiếp, chưa gồm chi phí chung phân bổ.
 - `compare` vẫn qua LLM dù khối KẾT LUẬN đã tính sẵn đủ: audit 2026-11-10 model không chép "Khung tốt hơn = tương đương"
