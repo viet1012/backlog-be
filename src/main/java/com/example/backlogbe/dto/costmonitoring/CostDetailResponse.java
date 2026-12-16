@@ -11,6 +11,10 @@ import java.util.List;
  * kpi     : số K$ làm tròn 1 chữ số; chênh lệch tính từ số đã làm tròn
  * daily   : ngày 1 -> asOfDate; Σ daily = kpi.actMtd (cùng số làm tròn)
  * transactions: dòng xuất kho trực tiếp (không gồm phân bổ F2 / HT2 / HT-G), OT luôn rỗng
+ * nonWorkingDays: ngày nghỉ trong cả tháng (F2_Working_Date.WD_Office = 0, vd Chủ nhật; ngày không có dòng
+ *                 = làm việc). Target ngày = FC+Inven / số ngày làm việc, ngày nghỉ target = 0
+ *                 (giống sheet MO_Asakai).
+ *                 Lỗi đọc lịch -> rỗng (coi mọi ngày là ngày làm việc).
  */
 public record CostDetailResponse(
 		String month,
@@ -23,8 +27,45 @@ public record CostDetailResponse(
 		boolean monthClosed,
 		Kpi kpi,
 		List<Daily> daily,
-		TransactionPage transactions
+		TransactionPage transactions,
+		List<LocalDate> nonWorkingDays,
+		Pace pace
 ) {
+
+	/*
+	 * Target phân bổ theo ngày làm việc (giống chart "Cost By Day" của Morning Report / Asakai):
+	 *   workingDays        : số ngày làm việc cả tháng (trừ nonWorkingDays)
+	 *   workingDaysElapsed : số ngày làm việc từ ngày 1 -> asOfDate (0 khi chưa có actual)
+	 *   fcMtd / fluctMtd   : FC / FC+Inven × workingDaysElapsed / workingDays (target đến asOfDate)
+	 *   actVsFluctMtdPct   : Act MTD / fluctMtd × 100 (>100 = chi nhanh hơn target tới nay); null khi thiếu số
+	 *   days               : đủ mọi ngày trong tháng (kể cả tương lai), xem PaceDay
+	 * FC+Inven dùng giá trị mới nhất (kpi.fluct) cho cả tháng.
+	 */
+	public record Pace(
+			int workingDays,
+			int workingDaysElapsed,
+			Double fcMtd,
+			Double fluctMtd,
+			Double actVsFluctMtdPct,
+			List<PaceDay> days
+	) {
+	}
+
+	/*
+	 * 1 ngày của tháng:
+	 *   working    : ngày làm việc (false = nhà máy nghỉ)
+	 *   dayTarget  : FC+Inven / workingDays; ngày nghỉ = 0 (null khi không có FC+Inven)
+	 *   fcCum      : FC lũy kế tới hết ngày đó = FC × (số ngày làm việc tới ngày đó) / workingDays
+	 *   fluctCum   : FC+Inven lũy kế tương tự (ngày cuối tháng = FC+Inven cả tháng)
+	 */
+	public record PaceDay(
+			LocalDate date,
+			boolean working,
+			Double dayTarget,
+			Double fcCum,
+			Double fluctCum
+	) {
+	}
 
 	public static final String STATUS_OVER = "OVER";
 	public static final String STATUS_OK = "OK";
@@ -109,6 +150,8 @@ public record CostDetailResponse(
 	 *   code / name = mã vật tư (part) / tên ([Text]); qty, qtyUnit; unitPrice (đơn giá);
 	 *   amount = thành tiền ($, như bảng nguồn), amountK = amount / 1000;
 	 *   costCenter / costCenterName = PLcostcenter / PLcostcentername; machine.
+	 *   returns = vật tư này (cùng Code + cost center) có trả kho trong kỳ; null = không có.
+	 *             Bảng xếp các dòng của nhóm liền nhau (xuất trước, trả sau) theo tiền ròng của nhóm.
 	 */
 	public record Transaction(
 			LocalDate date,
@@ -122,7 +165,25 @@ public record CostDetailResponse(
 			Double amountK,
 			String costCenter,
 			String costCenterName,
-			String machine
+			String machine,
+			Returns returns
+	) {
+	}
+
+	/*
+	 * Tổng cả kỳ của nhóm cùng Code + cost center (không theo bộ lọc của bảng):
+	 *   issuedQty / returnedQty : SL xuất / SL trả kho (số dương)
+	 *   issuedK / returnedK     : thành tiền xuất / trả, K$ 3 chữ số
+	 *   netK                    : issuedK − returnedK (còn dùng; 0 = trả hết)
+	 *   fullyReturned           : returnedK ≥ issuedK (trả hết)
+	 */
+	public record Returns(
+			Double issuedQty,
+			Double returnedQty,
+			Double issuedK,
+			Double returnedK,
+			Double netK,
+			boolean fullyReturned
 	) {
 	}
 }

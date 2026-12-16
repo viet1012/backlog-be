@@ -31,6 +31,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 
@@ -62,7 +63,8 @@ public class CostMonitoringDetailService {
 	private static final String CATEGORY_OT = "OT";
 
 	private static final int DEFAULT_PAGE_SIZE = 50;
-	private static final int MAX_PAGE_SIZE = 200;
+	// bảng giao dịch FE cho chọn tới 1000 dòng / trang
+	private static final int MAX_PAGE_SIZE = 1000;
 
 	// Giới hạn số dòng file export (1 div × 1 chart × tối đa 1 tháng)
 	public static final int MAX_EXPORT_ROWS = 50_000;
@@ -131,6 +133,12 @@ public class CostMonitoringDetailService {
 		List<Daily> daily = buildDaily(chart, asOf, div, ratios);
 		TransactionPage transactions = buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize);
 
+		stepStart = System.nanoTime();
+		List<LocalDate> nonWorkingDays = loadNonWorkingDays(ym);
+		logStep("loadNonWorkingDays", stepStart);
+
+		CostDetailResponse.Pace pace = buildPace(ym, asOf, nonWorkingDays, kpi, fluctByDate(chart));
+
 		CostDetailResponse response = new CostDetailResponse(
 				ym.toString(),
 				safeDivCode,
@@ -142,7 +150,9 @@ public class CostMonitoringDetailService {
 				snapshot.monthClosed(),
 				kpi,
 				daily,
-				transactions
+				transactions,
+				nonWorkingDays,
+				pace
 		);
 
 		logStep("total", totalStart);
@@ -716,14 +726,160 @@ public class CostMonitoringDetailService {
 				line.amount() != null ? line.amount() / 1000.0 : null,
 				line.costCenter(),
 				line.costCenterName(),
-				line.machine()
+				line.machine(),
+				toReturns(line.returns())
 		);
+	}
+
+	// $ -> K$ 3 chữ số (khớp cột Thành tiền); trả hết khi tiền trả ≥ tiền xuất (lệch làm tròn < 0.5 $)
+	private static CostDetailResponse.Returns toReturns(CostTransactionLineDto.ReturnGroup group) {
+
+		if (group == null) {
+			return null;
+		}
+
+		double issued = group.issuedAmount() != null ? group.issuedAmount() : 0;
+		double returned = group.returnedAmount() != null ? group.returnedAmount() : 0;
+
+		return new CostDetailResponse.Returns(
+				group.issuedQty(),
+				group.returnedQty(),
+				k3(issued),
+				k3(returned),
+				k3(issued - returned),
+				returned >= issued - 0.5
+		);
+	}
+
+	private static double k3(double dollars) {
+		return Math.round(dollars) / 1000.0;
 	}
 
 
 	// =========================================================
 	// RATIO
 	// =========================================================
+
+	// =========================================================
+	// TARGET THEO NGÀY LÀM VIỆC (chart theo ngày – giống "Cost By Day" của Morning Report)
+	// FC / FC+Inven cả tháng chia đều cho các ngày làm việc; ngày nghỉ không cộng thêm.
+	// =========================================================
+
+	static CostDetailResponse.Pace buildPace(YearMonth ym, LocalDate asOf, List<LocalDate> nonWorkingDays, Kpi kpi) {
+		return buildPace(ym, asOf, nonWorkingDays, kpi, Map.of());
+	}
+
+	/*
+	 * Giống sheet MO_Asakai (Tools Cost By Day):
+	 *   New TGT lũy kế(d) = FC+Inven(d) × ngày làm việc tới d / tổng ngày làm việc
+	 *     FC+Inven(d) = FC × (1 + Ratio của ngày d) cho ngày ≤ asOf (fluctByDate, từ chart tháng);
+	 *     ngày sau asOf / thiếu số -> FC+Inven mới nhất (kpi.fluct)
+	 *   TGT/day(d)        = New TGT lũy kế(d) − New TGT lũy kế(d − 1)
+	 * -> ngày đã qua lên xuống theo Ratio từng ngày (ngày nghỉ ≈ 0, có thể âm khi Ratio giảm),
+	 *    ngày tương lai = FC+Inven mới nhất / tổng ngày làm việc (đều nhau).
+	 * FC lũy kế(d) = FC × ngày làm việc tới d / tổng ngày làm việc.
+	 */
+	static CostDetailResponse.Pace buildPace(
+			YearMonth ym,
+			LocalDate asOf,
+			List<LocalDate> nonWorkingDays,
+			Kpi kpi,
+			Map<LocalDate, Double> fluctByDate
+	) {
+
+		java.util.Set<LocalDate> off = new java.util.HashSet<>(nonWorkingDays);
+		int days = ym.lengthOfMonth();
+		int workingDays = Math.max(1, days - (int) off.stream().filter(d -> YearMonth.from(d).equals(ym)).count());
+
+		Double fc = kpi != null ? kpi.fc() : null;
+		Double fluct = kpi != null ? kpi.fluct() : null;
+
+		List<CostDetailResponse.PaceDay> paceDays = new ArrayList<>(days);
+		int elapsed = 0;
+		int workingSoFar = 0;
+		Double fluctMtd = null;
+		double previousFluctCum = 0;
+
+		for (int d = 1; d <= days; d++) {
+			LocalDate date = ym.atDay(d);
+			boolean working = !off.contains(date);
+			if (working) {
+				workingSoFar++;
+			}
+			boolean past = asOf != null && !date.isAfter(asOf);
+
+			Double fluctOfDay = past && fluctByDate.get(date) != null ? fluctByDate.get(date) : fluct;
+			Double fluctCum = fluctOfDay == null ? null : fluctOfDay * workingSoFar / workingDays;
+			Double dayTarget = fluctCum == null ? null : fluctCum - previousFluctCum;
+			if (fluctCum != null) {
+				previousFluctCum = fluctCum;
+			}
+			if (past) {
+				elapsed = workingSoFar;
+				fluctMtd = fluctCum;
+			}
+
+			paceDays.add(new CostDetailResponse.PaceDay(
+					date,
+					working,
+					dayTarget == null ? null : r2(dayTarget),
+					share(fc, workingSoFar, workingDays),
+					fluctCum == null ? null : r2(fluctCum)
+			));
+		}
+
+		Double fcMtd = share(fc, elapsed, workingDays);
+		if (asOf == null) {
+			fluctMtd = share(fluct, 0, workingDays);
+		}
+		fluctMtd = fluctMtd == null ? null : r2(fluctMtd);
+		Double act = kpi != null ? kpi.actMtd() : null;
+		Double pct = act != null && fluctMtd != null && fluctMtd > 0 ? CmText.r1(act / fluctMtd * 100) : null;
+
+		return new CostDetailResponse.Pace(workingDays, elapsed, fcMtd, fluctMtd, pct, paceDays);
+	}
+
+	// FC+Inven cả tháng theo Ratio của từng ngày (đường FC+Inven của chart tháng); chart null -> rỗng
+	private static Map<LocalDate, Double> fluctByDate(CostChartDto chart) {
+
+		if (chart == null || chart.points() == null) {
+			return Map.of();
+		}
+
+		Map<LocalDate, Double> result = new java.util.HashMap<>();
+		for (CostChartPointDto point : chart.points()) {
+			if (point.date() != null && point.fluctTgt() != null) {
+				result.put(point.date(), point.fluctTgt());
+			}
+		}
+		return result;
+	}
+
+	// total × part / whole, 2 chữ số
+	private static Double share(Double total, int part, int whole) {
+		return total == null ? null : r2(total * part / whole);
+	}
+
+	private static double r2(double value) {
+		return Math.round(value * 100) / 100.0;
+	}
+
+	// Ngày nghỉ cả tháng theo lịch văn phòng (WD_Office = 0, vd Chủ nhật), tăng dần – giống sheet
+	// MO_Asakai (Tools Cost By Day bỏ ngày CN). Ngày không có dòng = làm việc; lỗi đọc -> rỗng
+	// (FE coi mọi ngày là ngày làm việc)
+	private List<LocalDate> loadNonWorkingDays(YearMonth ym) {
+
+		try {
+			return workingDateRepository.findWorkingDays(ym.atDay(1), ym.atEndOfMonth()).entrySet().stream()
+					.filter(e -> e.getValue().wdOffice() != null && e.getValue().wdOffice() == 0)
+					.map(Map.Entry::getKey)
+					.sorted()
+					.toList();
+		} catch (RuntimeException e) {
+			log.warn("cost-monitoring detail: cannot load working days error={}", e.getClass().getSimpleName());
+			return List.of();
+		}
+	}
 
 	// Ngày 1 -> min(cuối tháng, hôm qua); lỗi đọc -> rỗng (KPI / daily vẫn trả, ratio null)
 	private TreeMap<LocalDate, DailyRatio> loadRatios(CostMonitoringSnapshot snapshot) {

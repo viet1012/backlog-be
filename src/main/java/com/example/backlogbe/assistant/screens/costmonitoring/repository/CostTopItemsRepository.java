@@ -189,8 +189,58 @@ public class CostTopItemsRepository {
 			WHERE CC IN (:costCenters)
 			""";
 
-	// Từng dòng xuất kho (drawer chi tiết 1 ô), thành tiền giảm dần, phân trang OFFSET / FETCH
-	private static final String LINES_PAGE = """
+	/*
+	 * Ghép TỪNG dòng trả kho với 1 dòng xuất (bảng giao dịch drawer), tính trên cả kỳ của các cost center
+	 * trực tiếp, TRƯỚC bộ lọc của bảng (lọc theo ngày vẫn biết dòng đã trả):
+	 *   dòng trả (Amt < 0, có Code) -> dòng xuất cùng Code + tên cost center, ngày ≤ ngày trả, gần nhất;
+	 *   ưu tiên cùng máy, không có thì máy bất kỳ. Không tìm thấy (vd xuất từ tháng trước) -> đứng riêng.
+	 *   PairRid   : dòng xuất -> chính nó; dòng trả -> dòng xuất được ghép (đứng riêng -> chính nó)
+	 *   G*        : số của cặp (dòng xuất + các dòng trả ghép vào nó) – FE hiện "Đã trả 1/2 ST"
+	 *   HasReturn : cặp có trả kho (Code NULL không ghép)
+	 *   SortAmt   : cặp có trả kho -> tiền ròng của cặp (xuất − trả); còn lại -> Amt của dòng.
+	 * Sắp theo SortAmt rồi PairRid -> dòng trả nằm ngay dưới dòng xuất của nó; dòng xuất khác của cùng
+	 * vật tư không bị kéo theo, cặp trả hết (ròng 0) xuống cuối.
+	 * Chỉ dùng window function trên 1 lần đọc B (không self-join). Rid xếp theo ngày nên
+	 * MAX(Rid dòng xuất) tới dòng hiện tại = dòng xuất gần nhất trước nó (cùng ngày: xuất trước trả).
+	 * Nối sau base(cost) (WITH B AS (...)) -> ", N AS ..., R AS ...".
+	 */
+	private static final String RETURN_GROUPS = """
+			, N AS (
+			    SELECT B.*,
+			           CASE WHEN Amt < 0 THEN 1 ELSE 0 END AS IsRet,
+			           ROW_NUMBER() OVER (ORDER BY Code, CcName, UsedDate, CASE WHEN Amt < 0 THEN 1 ELSE 0 END,
+			                                       Machine, Amt DESC, Qty, Name, UnitPrice, Category, CcCode, QtyUnit) AS Rid
+			    FROM B
+			    WHERE CC IN (:costCenters)
+			), P AS (
+			    SELECT N.*,
+			           CASE WHEN IsRet = 1 AND Code IS NOT NULL
+			                THEN COALESCE(
+			                    MAX(CASE WHEN Amt > 0 THEN Rid END) OVER (PARTITION BY Code, CcName, Machine
+			                        ORDER BY Rid ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+			                    MAX(CASE WHEN Amt > 0 THEN Rid END) OVER (PARTITION BY Code, CcName
+			                        ORDER BY Rid ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+			                    Rid)
+			                ELSE Rid END AS PairRid
+			    FROM N
+			), G AS (
+			    SELECT P.*,
+			           SUM(CASE WHEN Amt > 0 THEN Amt ELSE 0 END)      OVER (PARTITION BY PairRid) AS GIssueAmt,
+			           SUM(CASE WHEN Amt < 0 THEN -Amt ELSE 0 END)     OVER (PARTITION BY PairRid) AS GReturnAmt,
+			           SUM(CASE WHEN Amt > 0 THEN ABS(Qty) ELSE 0 END) OVER (PARTITION BY PairRid) AS GIssueQty,
+			           SUM(CASE WHEN Amt < 0 THEN ABS(Qty) ELSE 0 END) OVER (PARTITION BY PairRid) AS GReturnQty
+			    FROM P
+			), R AS (
+			    SELECT G.*,
+			           CASE WHEN Code IS NOT NULL AND GReturnAmt > 0 THEN 1 ELSE 0 END AS HasReturn,
+			           -- làm tròn cent: 179.74 − 89.87 (FLOAT) phải bằng đúng 89.87 để hòa với các dòng cùng tiền
+			           ROUND(CASE WHEN Code IS NOT NULL AND GReturnAmt > 0 AND GIssueAmt > 0
+			                      THEN GIssueAmt - GReturnAmt ELSE Amt END, 2) AS SortAmt
+			    FROM G
+			)
+			""";
+
+	private static final String LINE_COLUMNS = """
 			SELECT UsedDate,
 			       Code,
 			       Name,
@@ -201,12 +251,24 @@ public class CostTopItemsRepository {
 			       Amt,
 			       CcCode,
 			       CcName,
-			       Machine
-			FROM B
-			WHERE CC IN (:costCenters)
-			ORDER BY Amt DESC, UsedDate, Code
-			OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+			       Machine,
+			       HasReturn,
+			       GIssueAmt,
+			       GReturnAmt,
+			       GIssueQty,
+			       GReturnQty
 			""";
+
+	// Thứ tự "thành tiền" theo cặp xuất / trả kho (%s = ASC | DESC); dòng trả nằm ngay dưới dòng xuất của nó
+	private static final String GROUPED_AMOUNT_ORDER =
+			"SortAmt %s, PairRid, IsRet, UsedDate, Rid";
+
+	// Từng dòng xuất kho (drawer chi tiết 1 ô), thành tiền (ròng theo nhóm trả kho) giảm dần, phân trang
+	private static final String LINES_PAGE = RETURN_GROUPS + LINE_COLUMNS + """
+			FROM R
+			ORDER BY %s
+			OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
+			""".formatted(GROUPED_AMOUNT_ORDER.formatted("DESC"));
 
 	// Thống kê theo vật tư (Code + QtyUnit) – câu hỏi chi tiết vật tư (CostMonitoringItemAnswers).
 	// %1$s = cột Period, %2$s = điều kiện thêm, %3$s = GROUP BY. Đơn giá dòng = Amt / Qty (chỉ dòng Qty > 0, Amt > 0).
@@ -414,6 +476,15 @@ public class CostTopItemsRepository {
 
 		Date usedDate = rs.getDate("UsedDate");
 
+		// Nhóm cùng vật tư + cost center có trả kho (LINE_COLUMNS) -> tổng xuất / trả để FE hiện "đã trả x/y"
+		CostTransactionLineDto.ReturnGroup returns = rs.getInt("HasReturn") == 1
+				? new CostTransactionLineDto.ReturnGroup(
+						getDouble(rs, "GIssueQty"),
+						getDouble(rs, "GReturnQty"),
+						getDouble(rs, "GIssueAmt"),
+						getDouble(rs, "GReturnAmt"))
+				: null;
+
 		return new CostTransactionLineDto(
 				usedDate != null ? usedDate.toLocalDate() : null,
 				rs.getString("Code"),
@@ -425,7 +496,8 @@ public class CostTopItemsRepository {
 				getDouble(rs, "Amt"),
 				rs.getString("CcCode"),
 				rs.getString("CcName"),
-				rs.getString("Machine")
+				rs.getString("Machine"),
+				returns
 		);
 	}
 
@@ -656,23 +728,12 @@ public class CostTopItemsRepository {
 			"(REPLACE(REPLACE(CONCAT(Code, N' ', Name, N' ', Category, N' ', CcCode, N' ', "
 					+ "NULLIF(CcName, N'(trống)'), N' ', Machine), N'Đ', N'D'), N'đ', N'd') COLLATE Latin1_General_CI_AI)";
 
-	// %1$s = điều kiện thêm (AND ...), %2$s = ORDER BY
-	private static final String FILTERED_PAGE = """
-			SELECT UsedDate,
-			       Code,
-			       Name,
-			       Category,
-			       Qty,
-			       QtyUnit,
-			       UnitPrice,
-			       Amt,
-			       CcCode,
-			       CcName,
-			       Machine,
-			       COUNT(*) OVER ()          AS Cnt,
+	// %1$s = điều kiện thêm (AND ...), %2$s = ORDER BY. Nhóm trả kho tính trên cả kỳ (R), lọc sau.
+	private static final String FILTERED_PAGE = RETURN_GROUPS + LINE_COLUMNS + """
+			       , COUNT(*) OVER ()          AS Cnt,
 			       SUM(Amt) OVER () / 1000.0 AS TotK
-			FROM B
-			WHERE CC IN (:costCenters)
+			FROM R
+			WHERE 1 = 1
 			%1$s
 			ORDER BY %2$s
 			OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
@@ -704,7 +765,6 @@ public class CostTopItemsRepository {
 	private static final List<String> TIE_BREAKERS = List.of(
 			"Amt DESC", "UsedDate", "Code", "Name", "CcName", "Machine", "Qty", "UnitPrice"
 	);
-	private static final String DEFAULT_ORDER = String.join(", ", TIE_BREAKERS);
 
 	public record FilteredSummary(long total, Double totalK) {
 	}
@@ -889,11 +949,16 @@ public class CostTopItemsRepository {
 		sb.append("  AND (").append(String.join(" OR ", parts)).append(")\n");
 	}
 
-	// Cột sắp xếp lấy từ enum (whitelist); NULL luôn cuối; sau đó tie-breaker cố định
+	// Cột sắp xếp lấy từ enum (whitelist); NULL luôn cuối; sau đó tie-breaker cố định.
+	// Mặc định / theo thành tiền: theo cặp xuất / trả kho (dòng trả nằm ngay dưới dòng xuất, cặp trả hết xuống cuối).
 	private static String orderBy(CostTransactionFilter filter) {
 
 		if (filter.sort() == null) {
-			return DEFAULT_ORDER;
+			return GROUPED_AMOUNT_ORDER.formatted("DESC");
+		}
+
+		if (filter.sort() == CostTransactionFilter.SortField.AMOUNT) {
+			return GROUPED_AMOUNT_ORDER.formatted(filter.ascending() ? "ASC" : "DESC");
 		}
 
 		String column = filter.sort().column();
