@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.machinemonitor;
 
 import com.example.backlogbe.dto.machinemonitor.MachineMonitorHseDto;
 import com.example.backlogbe.dto.machinemonitor.MachineMonitorHseItemDto;

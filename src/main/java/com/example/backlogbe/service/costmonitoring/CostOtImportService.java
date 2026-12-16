@@ -1,4 +1,4 @@
-package com.example.backlogbe.service.costot;
+package com.example.backlogbe.service.costmonitoring;
 
 import com.example.backlogbe.assistant.screens.costmonitoring.CostMonitoringSnapshotLoader;
 import com.example.backlogbe.dto.costmonitoring.CostMonitoringChartResponse;

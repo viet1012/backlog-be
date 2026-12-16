@@ -1,4 +1,4 @@
-package com.example.backlogbe.dto;
+package com.example.backlogbe.dto.shipment;
 
 
 import java.math.BigDecimal;

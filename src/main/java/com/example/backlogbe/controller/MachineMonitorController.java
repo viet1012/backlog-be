@@ -3,7 +3,7 @@ package com.example.backlogbe.controller;
 import com.example.backlogbe.auth.Perm;
 import com.example.backlogbe.auth.RequirePerm;
 import com.example.backlogbe.dto.machinemonitor.MachineMonitorHseDto;
-import com.example.backlogbe.service.MachineMonitorService;
+import com.example.backlogbe.service.machinemonitor.MachineMonitorService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;

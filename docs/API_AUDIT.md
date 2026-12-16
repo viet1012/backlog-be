@@ -26,13 +26,13 @@ Mục ghi *(cần xác nhận)* là suy luận từ code, cần kiểm chứng v
 ## 2. Phát hiện mức Cao
 
 ### H1. `GET /api/shipment-fulfillment/detail` luôn lỗi 500 khi có dữ liệu
-- **Vị trí:** [ShipmentDetailRepository.java:23-69](../src/main/java/com/example/backlogbe/repository/ShipmentDetailRepository.java#L23-L69) và [BacklogRowMapper.java:114-133](../src/main/java/com/example/backlogbe/repository/backlog/BacklogRowMapper.java#L114-L133).
+- **Vị trí:** [ShipmentDetailRepository.java:23-69](../src/main/java/com/example/backlogbe/repository/shipment/ShipmentDetailRepository.java#L23-L69) và [BacklogRowMapper.java:114-133](../src/main/java/com/example/backlogbe/repository/backlog/BacklogRowMapper.java#L114-L133).
 - **Nguyên nhân:** `SELECT_COLUMNS` thiếu 9 cột mà `BacklogRowMapper` đọc: `Classify`, `ProcessGrp2`, `ProductGrp`, `CountODBF`, `Status2`, `Pickup_Time`, `PK_Received`, `WaitingDays`, `Heat_Note`. Mapper được thêm cột mới nhưng repository này không được cập nhật theo.
 - **Hậu quả:** mọi truy vấn có ít nhất 1 dòng gây `SQLServerException: The column name Classify is not valid` → 500. Truy vấn rỗng thì vẫn trả `[]`, nên lỗi dễ bị bỏ sót khi test.
 - **Đề xuất:** thêm 9 cột vào `SELECT_COLUMNS`, hoặc dùng chung danh sách cột với `BacklogMainRepository`.
 
 ### H2. Không có xác thực thật: danh tính do client tự khai
-- **Vị trí:** [MachineLocatorService.java:656-687](../src/main/java/com/example/backlogbe/service/MachineLocatorService.java#L656-L687), [FacConfirmProcessTimeService.java:57-60](../src/main/java/com/example/backlogbe/service/FacConfirmProcessTimeService.java#L57-L60), [ProductionControlAuthService.java:163](../src/main/java/com/example/backlogbe/service/auth/ProductionControlAuthService.java#L163).
+- **Vị trí:** [MachineLocatorService.java:656-687](../src/main/java/com/example/backlogbe/service/machinelocator/MachineLocatorService.java#L656-L687), [FacConfirmProcessTimeService.java:57-60](../src/main/java/com/example/backlogbe/service/facconfirm/FacConfirmProcessTimeService.java#L57-L60), [ProductionControlAuthService.java:163](../src/main/java/com/example/backlogbe/service/auth/ProductionControlAuthService.java#L163).
 - **Nguyên nhân:** login không cấp token hay session. Machine Locator tin header `X-Employee-Id`. FAC Confirm tin `employeeId` trong body.
 - **Kịch bản:** ai biết mã nhân viên của một người thuộc PE IT (mã nhân viên không phải bí mật) có thể dùng `curl -H "X-Employee-Id: <mã>"` để sửa, xóa hoặc import bản đồ máy của mọi tầng. Mọi người đều có thể ghi xác nhận FAC dưới tên người khác.
 - **Yếu tố khuếch đại:** `@CrossOrigin("*")` trên mọi controller. Một trang web bất kỳ mà nhân viên mở trên mạng nội bộ cũng gửi được request ghi.
@@ -54,7 +54,7 @@ Mục ghi *(cần xác nhận)* là suy luận từ code, cần kiểm chứng v
 - **Đề xuất:** đổi mật khẩu DB (password hiện tại coi như đã lộ), chuyển sang biến môi trường hoặc secret store (README mục 2.2). Dùng tài khoản DB có quyền tối thiểu cho ứng dụng thay vì tài khoản admin.
 
 ### H6. Export Backlog không xóa file tạm của POI
-- **Vị trí:** [BacklogExcelService.java:643-646](../src/main/java/com/example/backlogbe/service/BacklogExcelService.java#L643-L646).
+- **Vị trí:** [BacklogExcelService.java:643-646](../src/main/java/com/example/backlogbe/service/backlog/BacklogExcelService.java#L643-L646).
 - **Nguyên nhân:** `SXSSFWorkbook.close()` không gọi `dispose()`, nên mỗi lần export (kể cả lỗi) để lại file `poi-sxssf-sheet*.gz` trong `java.io.tmpdir`. Với export lớn, file này có thể tới hàng trăm MB.
 - **Đề xuất:** gọi `workbook.dispose()` trong `finally`. Kiểm tra `FacConfirmExcelService` cùng cách.
 

@@ -4,7 +4,7 @@ import com.example.backlogbe.assistant.core.suggestion.SuggestionCondition;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartForecastDto;
 import com.example.backlogbe.dto.costmonitoring.CostPlWeeksResponse;
-import com.example.backlogbe.service.CostMonitoringService;
+import com.example.backlogbe.service.costmonitoring.CostMonitoringService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 

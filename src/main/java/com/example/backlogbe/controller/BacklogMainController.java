@@ -8,8 +8,8 @@ import com.example.backlogbe.dto.backlog.BacklogFilterOptionsRequest;
 import com.example.backlogbe.dto.backlog.BacklogFilterRequest;
 import com.example.backlogbe.dto.backlog.BacklogMainDto;
 import com.example.backlogbe.dto.backlog.BacklogStatusSummaryDto;
-import com.example.backlogbe.service.BacklogExcelService;
-import com.example.backlogbe.service.BacklogMainService;
+import com.example.backlogbe.service.backlog.BacklogExcelService;
+import com.example.backlogbe.service.backlog.BacklogMainService;
 
 import lombok.RequiredArgsConstructor;
 

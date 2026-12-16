@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.odbf;
 
 import com.example.backlogbe.dto.odbf.OdbfSummaryDto;
 import com.example.backlogbe.repository.odbf.OdbfRepository;

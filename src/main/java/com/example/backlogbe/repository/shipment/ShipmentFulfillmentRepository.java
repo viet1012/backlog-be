@@ -1,7 +1,7 @@
-package com.example.backlogbe.repository;
+package com.example.backlogbe.repository.shipment;
 
 
-import com.example.backlogbe.dto.ShipmentFulfillmentDto;
+import com.example.backlogbe.dto.shipment.ShipmentFulfillmentDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;

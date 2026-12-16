@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.costmonitoring;
 
 import com.example.backlogbe.assistant.screens.costmonitoring.CmText;
 import com.example.backlogbe.assistant.screens.costmonitoring.CostMonitoringAssessment;

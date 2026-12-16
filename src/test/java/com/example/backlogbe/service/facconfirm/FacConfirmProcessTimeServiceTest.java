@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.facconfirm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;

@@ -3,7 +3,7 @@ package com.example.backlogbe.assistant.screens.costmonitoring;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
 import com.example.backlogbe.logging.RequestTiming;
-import com.example.backlogbe.service.CostMonitoringService;
+import com.example.backlogbe.service.costmonitoring.CostMonitoringService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;

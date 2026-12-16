@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.machinelocator;
 
 import javax.imageio.ImageIO;
 import java.awt.color.ColorSpace;

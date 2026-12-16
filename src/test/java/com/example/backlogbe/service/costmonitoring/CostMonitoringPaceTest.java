@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.costmonitoring;
 
 import com.example.backlogbe.dto.costmonitoring.CostDetailResponse;
 import org.junit.jupiter.api.Test;

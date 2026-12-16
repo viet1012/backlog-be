@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.machinelocator;
 
 import com.example.backlogbe.dto.machinelocator.MachineLocatorFloorDto;
 import com.example.backlogbe.dto.machinelocator.MachineLocatorFloorSummaryDto;

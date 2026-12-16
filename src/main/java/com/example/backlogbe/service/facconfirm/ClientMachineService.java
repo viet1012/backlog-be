@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.facconfirm;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;

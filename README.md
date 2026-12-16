@@ -436,10 +436,10 @@ Dữ liệu xem theo 3 công đoạn (`procGrp`): **Rough**, **Heat**, **Fine**.
 | Thành phần | File |
 |---|---|
 | Controller | `controller/FacConfirmController.java`, `controller/FacConfirmDebugController.java` (profile `dev`) |
-| Danh sách, filter options, thẻ tổng hợp, daily summary | `service/FacConfirmService.java` → `repository/facconfirm/FacConfirmRepository.java` |
-| Lưu, confirmed-processes | `service/FacConfirmProcessTimeService.java` → `repository/facconfirm/FacConfirmProcessTimeRepository.java` |
-| Export Excel | `service/FacConfirmExcelService.java` |
-| Nhận diện máy client | `service/ClientMachineService.java` |
+| Danh sách, filter options, thẻ tổng hợp, daily summary | `service/facconfirm/FacConfirmService.java` → `repository/facconfirm/FacConfirmRepository.java` |
+| Lưu, confirmed-processes | `service/facconfirm/FacConfirmProcessTimeService.java` → `repository/facconfirm/FacConfirmProcessTimeRepository.java` |
+| Export Excel | `service/facconfirm/FacConfirmExcelService.java` |
+| Nhận diện máy client | `service/facconfirm/ClientMachineService.java` |
 | Quy tắc nghiệp vụ | `repository/facconfirm/FacConfirmEditRules.java` |
 | Xử lý lỗi | `exception/FacConfirmExceptionHandler.java` |
 

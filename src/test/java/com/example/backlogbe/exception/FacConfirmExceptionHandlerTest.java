@@ -22,10 +22,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.example.backlogbe.auth.AuthProperties;
 import com.example.backlogbe.controller.FacConfirmController;
-import com.example.backlogbe.service.ClientMachineService;
-import com.example.backlogbe.service.FacConfirmExcelService;
-import com.example.backlogbe.service.FacConfirmProcessTimeService;
-import com.example.backlogbe.service.FacConfirmService;
+import com.example.backlogbe.service.facconfirm.ClientMachineService;
+import com.example.backlogbe.service.facconfirm.FacConfirmExcelService;
+import com.example.backlogbe.service.facconfirm.FacConfirmProcessTimeService;
+import com.example.backlogbe.service.facconfirm.FacConfirmService;
 
 class FacConfirmExceptionHandlerTest {
 

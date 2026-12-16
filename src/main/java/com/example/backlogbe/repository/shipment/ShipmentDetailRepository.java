@@ -1,7 +1,7 @@
-package com.example.backlogbe.repository;
+package com.example.backlogbe.repository.shipment;
 
 
-import com.example.backlogbe.dto.ShipmentDetailFilter;
+import com.example.backlogbe.dto.shipment.ShipmentDetailFilter;
 import com.example.backlogbe.dto.backlog.BacklogMainDto;
 import com.example.backlogbe.repository.backlog.BacklogRowMapper;
 import lombok.RequiredArgsConstructor;

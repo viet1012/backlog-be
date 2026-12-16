@@ -1,4 +1,4 @@
-package com.example.backlogbe.service;
+package com.example.backlogbe.service.facconfirm;
 
 import com.example.backlogbe.dto.PageResponse;
 import com.example.backlogbe.dto.facconfirm.*;
