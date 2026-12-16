@@ -22,6 +22,8 @@ Chi tiết: [docs/assistant/README.md](docs/assistant/README.md).
   → phát hiện tháng trong câu hỏi (`core/month`) → pre-fetch tool (`PrefetchRule`)
   → `ScreenModule.answerGuide` (khối kết luận tính sẵn trước "Câu hỏi:", đủ dữ liệu thì `tool_choice: none`) → prompt (`core/prompt`)
   → LLM + tool calling (`core/llm`) → hậu xử lý (`core/postprocess/AnswerPostProcessor`: thay mã nội bộ, định dạng số).
+- LLM: LM Studio (mặc định) hoặc Claude API (`core/llm/claude`, `assistant.claude.*`, **mặc định tắt**). Claude chỉ dùng khi màn hình nằm trong
+  `assistant.claude.screen-keys`, người dùng có token, còn ngân sách ngày; lỗi → chạy lại bằng LM Studio.
 - Câu hỏi khoảng nhiều tháng ("trong 3 tháng", "quý này", "từ tháng 8 đến 10"…): `QuestionMonthDetector.range` → `ScreenModule.answerGuideForRange`
   (chỉ nhận `directAnswer` tính theo cả khoảng) → không có thì LLM + `rangeNote`. Không trả template / kết luận 1 tháng cho câu hỏi khoảng.
   Cost Monitoring: truy vấn các khung chạy song song, giới hạn 45 s (quá hạn → "đang tổng hợp, hỏi lại sau", tính tiếp ở nền);
@@ -49,8 +51,13 @@ Chi tiết: [docs/assistant/README.md](docs/assistant/README.md).
   (context, ngày, kết quả pre-fetch) nằm ở user message cuối (`PromptBuilder.buildUser`).
 - Tên mascot: không viết cứng; trong `.md` dùng `{{assistantName}}`, trong Java dùng `AssistantProperties.resolvedName()` (`assistant.name`).
 - Log chung không ghi câu hỏi, câu trả lời, params, tham số tool (chỉ screenKey, số lần gọi LLM, tên tool, thời gian, lỗi).
-  Ngoại lệ duy nhất: audit log riêng `assistant.audit` (`core/audit/AssistantAuditLogger`, file JSONL, xem README mục 10)
+  Ngoại lệ: audit log riêng `assistant.audit` (`core/audit/AssistantAuditLogger`, file JSONL, xem README mục 10)
   ghi câu hỏi, câu trả lời, params, mã nhân viên. Không thêm nội dung này vào log khác; không ghi tên người dùng.
+  Khi gọi Claude: thêm `claude.audit_log` (bắt buộc, theo `docs/assistant/07_Audit_Log_Guide`), chỉ ghi qua 2 procedure.
+- Claude API: mỗi lần gọi `/v1/messages` phải có START trước (START lỗi → không gọi) và END đúng 1 lần; không gọi Claude ngoài
+  `ClaudeConversation`; không bật retry của SDK. Không thêm màn hình vào `assistant.claude.screen-keys` khi chủ dữ liệu chưa đồng ý.
+  API key, mật khẩu DB audit: chỉ qua biến môi trường hoặc `config/application.properties` (máy dev, git bỏ qua).
+  Không đọc / in / sửa file `config/application.properties`.
 
 ### Checklist thêm màn hình mới
 

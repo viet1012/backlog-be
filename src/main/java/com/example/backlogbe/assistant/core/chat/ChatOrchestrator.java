@@ -13,12 +13,14 @@ import com.example.backlogbe.assistant.core.api.dto.AssistantSource;
 import com.example.backlogbe.assistant.core.api.dto.AssistantSuggestion;
 import com.example.backlogbe.assistant.core.api.dto.ChatMessage;
 import com.example.backlogbe.assistant.core.api.dto.ToolCall;
+import com.example.backlogbe.assistant.core.llm.LlmCircuitBreaker;
 import com.example.backlogbe.assistant.core.llm.LlmClient;
 import com.example.backlogbe.assistant.core.llm.LlmConcurrencyLimiter;
 import com.example.backlogbe.assistant.core.llm.LlmEmptyException;
 import com.example.backlogbe.assistant.core.llm.LlmResponse;
 import com.example.backlogbe.assistant.core.llm.LlmTruncatedException;
 import com.example.backlogbe.assistant.core.llm.LlmUnavailableException;
+import com.example.backlogbe.assistant.core.llm.claude.ClaudeProvider;
 import com.example.backlogbe.assistant.core.month.QuestionMonthDetector;
 import com.example.backlogbe.assistant.core.month.ToolMonthScope;
 import com.example.backlogbe.assistant.core.postprocess.AnswerPostProcessor;
@@ -65,6 +67,8 @@ import java.util.regex.Pattern;
 //      "Câu hỏi:"; toolsSufficient + mọi tool pre-fetch ra kết quả -> gọi LLM với tool_choice "none"
 //      (server vẫn trả tool_calls: không chạy; content rỗng thì gọi lại 1 lần không gửi tools)
 //   -> prompt -> LLM (+ tool calling; tham số month của tool qua ToolMonthScope)
+//      LLM = Claude nếu ClaudeProvider.open cho phép (assistant.claude.*, mặc định tắt); Claude lỗi / không trả lời
+//      -> chạy lại từ prompt gốc bằng LLM nội bộ. 1 câu hỏi không trộn 2 LLM trong cùng 1 hội thoại.
 //   -> hậu xử lý (AnswerPostProcessor): thay mã nội bộ, (vi) dấu phẩy thập phân thành dấu chấm.
 // Log chung: chỉ screenKey, số lần gọi LLM, tên tool, thời gian xử lý, lỗi.
 // KHÔNG log câu hỏi / câu trả lời / params / tham số tool vào log chung.
@@ -103,7 +107,8 @@ public class ChatOrchestrator {
 	private final AnswerPostProcessor answerPostProcessor;
 	private final LlmClient llmClient;
 	private final LlmConcurrencyLimiter concurrencyLimiter;
-	private final com.example.backlogbe.assistant.core.llm.LlmCircuitBreaker circuitBreaker;
+	private final LlmCircuitBreaker circuitBreaker;
+	private final ClaudeProvider claudeProvider;
 	private final ObjectMapper objectMapper;
 	private final Environment environment;
 	private final AssistantProperties assistantProperties;
@@ -121,15 +126,17 @@ public class ChatOrchestrator {
 	 * @param userId mã nhân viên (header X-Employee-Id, đã kiểm định dạng; null = không có) – chỉ ghi vào audit log
 	 */
 	public AssistantChatResponse chat(AssistantChatRequest request, String userId) {
-		return chat(request, userId, AssistantAuditTrace.SOURCE_CHAT);
+		return chat(request, userId, null, null);
 	}
 
 	/**
 	 * @param clientKey khóa rate limit (AssistantRateLimiter.clientKey); chỉ request gọi LLM mới tính vào
 	 *                  hạn mức llm-per-minute (câu trả lời template không tính)
+	 * @param verifiedUserId mã NV từ phiên đăng nhập (token); null = chưa xác thực -> chỉ dùng LLM nội bộ
 	 */
-	public AssistantChatResponse chat(AssistantChatRequest request, String userId, String clientKey) {
+	public AssistantChatResponse chat(AssistantChatRequest request, String userId, String clientKey, String verifiedUserId) {
 		AssistantAuditTrace trace = new AssistantAuditTrace(AssistantAuditTrace.SOURCE_CHAT, userId);
+		trace.verifiedUserId(verifiedUserId);
 		return chatWithTrace(request, trace, clientKey);
 	}
 
@@ -183,7 +190,10 @@ public class ChatOrchestrator {
 		String lang = PromptGuard.effectiveLang(question, validateLang(request.lang()));
 
 		trace.request(screenKey, lang, params, question);
-		trace.model(assistantProperties.getLlm().getModel(), reasoningEffort(question));
+
+		Route localRoute = new Route(llmClient, circuitBreaker, assistantProperties.getLlm().getModel(),
+				reasoningEffort(question), assistantProperties.getLlm().getPromptTokenWarn(), MAX_TOTAL_DURATION);
+		trace.model(localRoute.model(), localRoute.effort());
 
 		long start = System.nanoTime();
 		int[] llmCalls = {0};
@@ -246,11 +256,16 @@ public class ChatOrchestrator {
 				rateLimiter.checkLlm(clientKey);
 			}
 
-			// LLM vừa lỗi liên tiếp (treo / mất kết nối): báo lỗi ngay thay vì chờ ~170 s (LlmCircuitBreaker)
-			if (!circuitBreaker.allow()) {
-				log.warn("Assistant: LLM circuit open, fail fast screenKey={}", screenKey);
-				throw new LlmUnavailableException("LLM circuit open");
+			// Claude (nếu được phép) hoặc LLM nội bộ
+			Route claudeRoute = claudeRoute(trace.verifiedUserId(), screenKey, guide);
+
+			if (claudeRoute != null) {
+				trace.model(claudeRoute.model(), claudeRoute.effort());
+			} else {
+				checkLocalCircuit(screenKey);
 			}
+
+			int promptTokenWarn = (claudeRoute != null ? claudeRoute : localRoute).promptTokenWarn();
 
 			// Giữ 1 suất đồng thời cho cả câu hỏi (context + mọi lần gọi LLM); đầy thì xếp hàng chờ (LlmConcurrencyLimiter)
 			String answer = concurrencyLimiter.run(() -> {
@@ -313,26 +328,38 @@ public class ChatOrchestrator {
 				int estimatedTokens = estimateTokens(promptChars);
 				trace.prompt(promptChars, estimatedTokens, conclusion);
 
-				if (estimatedTokens > assistantProperties.getLlm().getPromptTokenWarn()) {
+				if (estimatedTokens > promptTokenWarn) {
 					log.warn("Assistant: prompt too large (estimated) rid={} screenKey={} intent={} promptChars={} estimatedTokens={} warnAt={}",
 							RequestTiming.rid(), screenKey, trace.answerIntent(), promptChars, estimatedTokens,
-							assistantProperties.getLlm().getPromptTokenWarn());
+							promptTokenWarn);
 				}
 
-				String raw = runConversation(
-						screenKey,
-						messages,
-						tools,
-						toolChoice,
-						params,
-						monthScope,
-						lang,
-						llmCalls,
-						promptTokens,
-						deadlineNanos,
-						sources,
-						trace
-				);
+				String raw = null;
+
+				if (claudeRoute != null) {
+
+					Set<AssistantSource> sourcesBefore = new LinkedHashSet<>(sources);
+					long claudeDeadline = Math.min(deadlineNanos, System.nanoTime() + claudeRoute.maxDuration().toNanos());
+
+					try {
+						raw = runConversation(claudeRoute, screenKey, messages, tools, toolChoice, params, monthScope, lang,
+								llmCalls, promptTokens, claudeDeadline, sources, trace);
+
+					} catch (LlmUnavailableException e) {
+						// Lỗi API / audit, hết giờ, bị từ chối, trả rỗng -> làm lại từ prompt gốc bằng LLM nội bộ
+						log.warn("Assistant: Claude failed, fallback to local LLM rid={} screenKey={} error={}",
+								RequestTiming.rid(), screenKey, e.getClass().getSimpleName());
+						sources.clear();
+						sources.addAll(sourcesBefore);
+						checkLocalCircuit(screenKey);
+						trace.model(localRoute.model(), localRoute.effort());
+					}
+				}
+
+				if (raw == null) {
+					raw = runConversation(localRoute, screenKey, messages, tools, toolChoice, params, monthScope, lang,
+							llmCalls, promptTokens, deadlineNanos, sources, trace);
+				}
 
 				// Câu trả lời chép nguyên văn system prompt -> thay bằng câu từ chối
 				if (PromptGuard.leaksSystemPrompt(raw, systemPrompt(messages))) {
@@ -369,6 +396,41 @@ public class ChatOrchestrator {
 
 
 	// =========================================================
+	// CHỌN LLM
+	// =========================================================
+
+	// LLM dùng cho 1 câu hỏi và các giới hạn riêng của nó. maxDuration: tổng thời gian cho cả vòng tool calling
+	private record Route(
+			LlmClient client,
+			LlmCircuitBreaker breaker,
+			String model,
+			String effort,
+			int promptTokenWarn,
+			Duration maxDuration
+	) {
+	}
+
+	// null = không dùng Claude cho câu hỏi này (tắt, màn hình / người dùng không được phép, hết ngân sách, đang lỗi)
+	private Route claudeRoute(String verifiedUserId, String screenKey, AnswerGuide guide) {
+
+		AssistantProperties.Claude config = assistantProperties.getClaude();
+
+		return claudeProvider.open(verifiedUserId, screenKey, guide != null ? guide.intent() : null)
+				.map(client -> new Route(client, claudeProvider.circuitBreaker(), config.getModel(), config.getEffort(),
+						config.getPromptTokenWarn(), Duration.ofSeconds(Math.max(1, config.getConversationTimeoutSeconds()))))
+				.orElse(null);
+	}
+
+	// LLM nội bộ vừa lỗi liên tiếp (treo / mất kết nối): báo lỗi ngay thay vì chờ ~170 s (LlmCircuitBreaker)
+	private void checkLocalCircuit(String screenKey) {
+		if (!circuitBreaker.allow()) {
+			log.warn("Assistant: LLM circuit open, fail fast screenKey={}", screenKey);
+			throw new LlmUnavailableException("LLM circuit open");
+		}
+	}
+
+
+	// =========================================================
 	// TOOL CALLING LOOP
 	//
 	// Gửi messages + tools. Có tool_calls -> chạy tool, thêm message "tool", gọi lại.
@@ -379,6 +441,7 @@ public class ChatOrchestrator {
 	// =========================================================
 
 	private String runConversation(
+			Route route,
 			String screenKey,
 			List<ChatMessage> initialMessages,
 			List<AssistantTool> tools,
@@ -430,17 +493,17 @@ public class ChatOrchestrator {
 
 			try {
 				response = lastCall
-						? llmClient.chat(messages, List.of(), remaining, LlmClient.TOOL_CHOICE_NONE)
-						: llmClient.chat(messages, callTools, remaining, toolChoice);
+						? route.client().chat(messages, List.of(), remaining, LlmClient.TOOL_CHOICE_NONE)
+						: route.client().chat(messages, callTools, remaining, toolChoice);
 			} catch (RuntimeException e) {
 				trace.llmCall(elapsedMs(callStart), null, null, "error");
 				if (e instanceof LlmUnavailableException) {
-					circuitBreaker.recordFailure();
+					route.breaker().recordFailure();
 				}
 				throw e;
 			}
 
-			circuitBreaker.recordSuccess();
+			route.breaker().recordSuccess();
 			trace.llmCall(elapsedMs(callStart), response.promptTokens(), response.completionTokens(),
 					response.finishReason());
 			llmCalls[0]++;
@@ -452,10 +515,10 @@ public class ChatOrchestrator {
 
 			// Số token thực tế (mọi lần gọi, gồm kết quả tool đã nối) gần Context Length -> WARN
 			Integer actualPrompt = response.promptTokens();
-			if (actualPrompt != null && actualPrompt > assistantProperties.getLlm().getPromptTokenWarn()) {
+			if (actualPrompt != null && actualPrompt > route.promptTokenWarn()) {
 				log.warn("Assistant: prompt too large rid={} screenKey={} intent={} call={} promptTokens={} warnAt={}",
 						RequestTiming.rid(), screenKey, trace.answerIntent(), llmCalls[0], actualPrompt,
-						assistantProperties.getLlm().getPromptTokenWarn());
+						route.promptTokenWarn());
 			}
 
 			if (!response.hasToolCalls() && PromptGuard.isControlText(response.content())) {
@@ -498,7 +561,7 @@ public class ChatOrchestrator {
 
 			// Ngân sách ký tự cho mỗi kết quả tool của vòng này, để lần gọi sau không vượt promptTokenWarn
 			// (audit 2026-11-17: 75/319 lần gọi vượt Context Length 16384 do kết quả tool nối dồn qua các vòng)
-			int budgetChars = toolResultBudgetChars(actualPrompt, response.toolCalls().size());
+			int budgetChars = toolResultBudgetChars(route.promptTokenWarn(), actualPrompt, response.toolCalls().size());
 			int cut = 0;
 
 			for (ToolCall call : response.toolCalls()) {
@@ -975,15 +1038,15 @@ public class ChatOrchestrator {
 	// Số ký tự tối đa cho mỗi kết quả tool của vòng hiện tại: (promptTokenWarn − promptTokens lần gọi vừa rồi
 	// − phần tool_calls) × charsPerToken, chia đều cho các tool; không nhỏ hơn MIN_TOOL_RESULT_CHARS.
 	// Server không trả promptTokens -> -1 (chỉ giới hạn theo tool, như cũ).
-	int toolResultBudgetChars(Integer promptTokens, int toolCount) {
+	int toolResultBudgetChars(int promptTokenWarn, Integer promptTokens, int toolCount) {
 
 		if (promptTokens == null || toolCount <= 0) {
 			return -1;
 		}
 
-		AssistantProperties.Llm llm = assistantProperties.getLlm();
-		int freeTokens = llm.getPromptTokenWarn() - promptTokens - TOOL_CALL_MESSAGE_TOKENS;
-		long chars = (long) Math.floor(Math.max(0, freeTokens) * llm.getCharsPerToken() / toolCount);
+		int freeTokens = promptTokenWarn - promptTokens - TOOL_CALL_MESSAGE_TOKENS;
+		long chars = (long) Math.floor(
+				Math.max(0, freeTokens) * assistantProperties.getLlm().getCharsPerToken() / toolCount);
 
 		return (int) Math.max(MIN_TOOL_RESULT_CHARS, Math.min(Integer.MAX_VALUE, chars));
 	}

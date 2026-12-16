@@ -187,7 +187,7 @@ public class CostMonitoringChartBuilder {
 			headline = t(lang, "Dự báo trong FC+Inven, còn dư **", "Forecast within FC+Inven, **")
 					+ CmText.k1(-a.estimateOver()) + t(lang, "**", "** headroom");
 		} else {
-			headline = t(lang, "Đã dùng ", "Used ") + CmText.pct1(a.pct()) + " FC+Inven";
+			headline = t(lang, "Đã dùng ", "Used ") + CmText.pct1(a.usedPct()) + " FC+Inven";
 		}
 
 		// Chip: vượt -> tách target bị hạ / vượt FC; trong Fluct -> ngân sách / ngày
@@ -373,7 +373,8 @@ public class CostMonitoringChartBuilder {
 		}
 
 		int last = mtd.keySet().stream().max(Integer::compare).orElse(0);
-		double pace = fr.a().fluct() / snapshot.n();
+		// Target / ngày của màn hình chi tiết ("TGT/ngày"): FC+Inven chia số ngày làm việc
+		double pace = fr.a().fluct() / snapshot.workingDays();
 
 		List<String> days = new ArrayList<>();
 		List<Double> amounts = new ArrayList<>();
@@ -402,8 +403,8 @@ public class CostMonitoringChartBuilder {
 				List.of(new Series(t(lang, "Chi trong ngày", "Daily spending"), Series.ACTUAL, amounts, status)),
 				CmText.r2(pace),
 				t(lang, "Nhịp FC+Inven / ngày", "FC+Inven pace / day"),
-				t(lang, "Đỏ = ngày chi cao hơn nhịp FC+Inven / ngày (FC+Inven / số ngày trong tháng).",
-						"Red = day above the FC+Inven daily pace (FC+Inven / days in month).")
+				t(lang, "Đỏ = ngày chi cao hơn nhịp FC+Inven / ngày (FC+Inven / số ngày làm việc).",
+						"Red = day above the FC+Inven daily pace (FC+Inven / working days).")
 		);
 	}
 

@@ -333,6 +333,12 @@ public class CostMonitoringLookupAnswers {
 					"lookup=" + GREETING + "; template=yes");
 		}
 
+		// So 2 ngày của 1 khung, kể cả câu "vì sao …" và "so sánh …"
+		AnswerGuide twoDays = dayCompare(question, f, params != null ? params : Map.of(), lang);
+		if (twoDays != null) {
+			return twoDays;
+		}
+
 		// Vật tư / Category / máy / cost center tăng (giảm) so với tháng trước – kể cả câu "vì sao …"
 		String kind = itemChangeKind(question, f);
 
@@ -350,7 +356,8 @@ public class CostMonitoringLookupAnswers {
 			kind = prevMonthKind(question, f);
 		}
 
-		if (kind == null && EXCLUDED.matcher(f).find()) {
+		// "So sánh vật tư X với Y" có chữ "so sánh" (EXCLUDED) nhưng có template riêng – trước 2026-12-16 bị chặn ở đây
+		if (kind == null && EXCLUDED.matcher(f).find() && !ITEM_COMPARE.equals(kind(question, f))) {
 			return null;
 		}
 
@@ -516,7 +523,8 @@ public class CostMonitoringLookupAnswers {
 		// Câu hỏi theo ngày chỉ được tra cứu khi hỏi đúng 1 ngày (hôm qua, Chủ nhật, ngày 5…)
 		boolean dailyOk = !DailySeriesPrefetchRule.isDailyQuestion(question) || singleDay(question, f);
 		Dimension dim = dimension(question, f);
-		boolean item = ITEM.matcher(f).find() && !NOT_ITEM.matcher(f).find();
+		// "chi gì nhiều nhất", "mua gì mắc nhất": hỏi vật tư dù không có từ "vật tư"
+		boolean item = (ITEM.matcher(f).find() || CostMonitoringItemAnswers.asksWhatThing(f)) && !NOT_ITEM.matcher(f).find();
 
 		if (dim != null && ITEM_RANK.matcher(f).find() && !WHICH_DAY.matcher(f).find() && dailyOk) {
 			return TOP_DETAIL;
@@ -2012,6 +2020,11 @@ public class CostMonitoringLookupAnswers {
 			}).toList();
 			sb.append(t(lang, " – nặng nhất ", " – worst ")).append(String.join(t(lang, " và ", " and "), worst)).append('.');
 		}
+		List<String> nearly = frames.stream().filter(fr -> assessments.containsKey(fr) && assessments.get(fr).nearlyUsedUp())
+				.map(fr -> fr.div() + " " + fr.cost() + " (" + CmText.nearlyUsedUp(assessments.get(fr), lang) + ")").toList();
+		if (!nearly.isEmpty()) {
+			sb.append(' ').append(CmText.nearlyUsedUpWarning(nearly, lang));
+		}
 		sb.append("\n\n");
 
 		// 2. Chi đột biến
@@ -2281,6 +2294,7 @@ public class CostMonitoringLookupAnswers {
 		int lines = 0;
 		boolean single = frames.size() == 1;
 		List<String> overNames = new ArrayList<>();
+		List<String> nearlyNames = new ArrayList<>();
 		int forecastOver = 0;
 
 		for (CostMonitoringFocus fr : frames) {
@@ -2301,6 +2315,10 @@ public class CostMonitoringLookupAnswers {
 			} else if (a.estimateWillExceed()) {
 				forecastOver++;
 			}
+			String nearly = CmText.nearlyUsedUp(a, lang);
+			if (nearly != null) {
+				nearlyNames.add(name + " (" + nearly + ")");
+			}
 			lines++;
 
 			if (single) {
@@ -2311,6 +2329,9 @@ public class CostMonitoringLookupAnswers {
 					.append("; ").append(CmText.versus("FC+Inven", CmText.subR1(a.act(), a.fluct()), null, lang));
 			if (a.fc() != null) {
 				sb.append("; ").append(CmText.versus("FC", CmText.subR1(a.act(), a.fc()), null, lang));
+			}
+			if (single && nearly != null) {
+				sb.append(t(lang, " – **gần hết FC+Inven**: ", " – **FC+Inven nearly used up**: ")).append(nearly);
 			}
 			sb.append('\n');
 			sb.append(single ? "" : "  ").append(t(lang, "**Dự báo:** ", "**Forecast:** "))
@@ -2339,6 +2360,9 @@ public class CostMonitoringLookupAnswers {
 						"; " + forecastOver + " other frame(s) not above yet but forecast to exceed at month-end.");
 			} else {
 				head += ".";
+			}
+			if (!nearlyNames.isEmpty()) {
+				head += " " + CmText.nearlyUsedUpWarning(nearlyNames, lang);
 			}
 			sb.insert(0, head + "\n\n");
 		}
@@ -2672,14 +2696,24 @@ public class CostMonitoringLookupAnswers {
 	private Answer itemCompare(CostMonitoringSnapshot snapshot, List<CostMonitoringFocus> frames, String lang) {
 
 		List<String> parts = new ArrayList<>();
+		List<String> heads = new ArrayList<>();
 
 		for (CostMonitoringFocus fr : frames) {
 			Answer one = topItem(snapshot, List.of(fr), false, null, TOP_ITEMS_ONE, lang);
 			if (one == null) {
 				return null;
 			}
+			String head = topItemHead(snapshot, fr, lang);
+			if (head != null) {
+				heads.add(head);
+			}
 			// Bỏ footer "_Chỉ chi phí trực tiếp…_" của từng khung, ghi 1 footer chung ở cuối
 			parts.add(one.text().replaceAll("\\n\\n_[^\\n]*_$", "").trim());
+		}
+
+		// Câu chốt ở đầu: vật tư tốn tiền nhất của từng khung (test 2026-12-16: 2 danh sách dài, không có kết luận)
+		if (heads.size() == frames.size()) {
+			parts.add(0, t(lang, "Vật tư tốn tiền nhất: ", "Top item by spending: ") + String.join("; ", heads) + ".");
 		}
 
 		Answer common = commonItems(snapshot, frames, lang);
@@ -2695,6 +2729,21 @@ public class CostMonitoringLookupAnswers {
 				t(lang, "So sánh " + String.join(" và ", frames.stream().map(fr -> fr.div() + " " + fr.cost()).toList()),
 						"Compare " + String.join(" and ", frames.stream().map(fr -> fr.div() + " " + fr.cost()).toList())),
 				t(lang, "Vật tư nào tăng so với tháng trước ở " + first + "?", "Which items increased vs last month in " + first + "?")));
+	}
+
+	// "PRESS T&SL là **G.W. … (T0026400)** 5.65 K$": cùng truy vấn với topItem 1 khung (lấy từ cache)
+	private String topItemHead(CostMonitoringSnapshot snapshot, CostMonitoringFocus fr, String lang) {
+
+		LocalDate[] r = range(snapshot, fr.cost(), null);
+
+		return r == null ? null : repository.findTopItems(fr.cost(), r[0], r[1],
+						CostMonitoringSnapshot.DIV_COST_CENTERS.get(fr.div()), TOP_ITEMS_ONE)
+				.stream()
+				.filter(i -> i.amountK() != null && i.amountK() > 0)
+				.findFirst()
+				.map(i -> fr.div() + " " + fr.cost() + t(lang, " là **", " is **")
+						+ CmText.itemLabel(i.code(), i.name(), lang) + "** " + k2(i.amountK()))
+				.orElse(null);
 	}
 
 	private Answer commonItems(CostMonitoringSnapshot snapshot, List<CostMonitoringFocus> frames, String lang) {
@@ -2851,7 +2900,7 @@ public class CostMonitoringLookupAnswers {
 
 
 	// =========================================================
-	// XU HƯỚNG CHI THEO NGÀY (1 khung) – % đã dùng so với % thời gian, tốc độ chi, ngày cao / thấp nhất
+	// XU HƯỚNG CHI THEO NGÀY (1 khung) – % đã dùng so với % ngày làm việc đã qua, tốc độ chi, ngày cao / thấp nhất
 	// (test 2026-11-10 seed-33: LLM mô tả sai "Fluct theo tiến độ tăng liên tục", trộn số dự báo)
 	// =========================================================
 
@@ -2871,8 +2920,8 @@ public class CostMonitoringLookupAnswers {
 		}
 
 		int actDay = Math.max(1, snapshot.lastActualDay(chart));
-		double usedPct = a.act() / a.fluct() * 100;
-		double timePct = (double) actDay / snapshot.n() * 100;
+		Double usedPct = a.usedPct();
+		double timePct = snapshot.elapsedShare(actDay) * 100;
 		List<Daily> days = new ArrayList<>(dailies(snapshot, chart));
 		days.removeIf(x -> x.amount() == null);
 		List<Daily> spending = days.stream().filter(x -> Math.round(x.amount() * 10) > 0).toList();
@@ -2883,7 +2932,7 @@ public class CostMonitoringLookupAnswers {
 
 		sb.append(t(lang, "- Đã dùng **", "- Used **")).append(CmText.pct1(usedPct)).append(" FC+Inven** (")
 				.append(k1(a.act())).append(" / ").append(k1(a.fluct())).append(t(lang, ") sau ", ") after "))
-				.append(CmText.pct1(timePct)).append(t(lang, " thời gian → ", " of the month → "));
+				.append(CmText.pct1(timePct)).append(t(lang, " số ngày làm việc → ", " of working days → "));
 		if (a.excessVsPace() != null) {
 			sb.append(CmText.signedK(a.excessVsPace(), t(lang, "chi nhanh hơn tiến độ", "ahead of pace"),
 					t(lang, "chi chậm hơn tiến độ", "behind pace")));
@@ -3434,19 +3483,20 @@ public class CostMonitoringLookupAnswers {
 
 			// Tốc độ chi đến ngày actual của khung: so với tiến độ FC và tiến độ Fluct, ghi rõ phép tính
 			// ("X thì sao" – status: không gọi là nguyên nhân, eval #60)
-			Double paceFluct = CmText.r1(a.fluct() * actDay / snapshot.n());
+			// Tiến độ theo ngày làm việc, khớp "FC+Inven MTD" trên màn hình chi tiết (test 2026-12-16: 78.2 theo ngày lịch vs 77.9)
+			Double paceFluct = a.paceTarget();
 			Double vsFluct = CmText.subR1(a.act(), paceFluct);
-			Double paceFc = a.fc() != null ? CmText.r1(a.fc() * actDay / snapshot.n()) : null;
+			Double paceFc = CostMonitoringAssessment.paceTarget(a.fc(), a.pace());
 			Double vsFc = paceFc != null ? CmText.subR1(a.act(), paceFc) : null;
 			if (vsFluct != null) {
 				sb.append(t(lang, "- Tốc độ chi đến ngày " + actDay + ": ", "- Spending pace up to day " + actDay + ": "));
 				if (vsFc != null) {
 					sb.append(t(lang, "so với tiến độ FC (", "vs FC pace ("))
-							.append(String.format(Locale.ROOT, "%.1f × %d/%d = %.1f", CmText.r1(a.fc()), actDay, snapshot.n(), paceFc))
+							.append(paceFormula(a.fc(), snapshot, actDay, paceFc, lang))
 							.append(") ").append(paceWord(vsFc, lang)).append(' ').append(CmText.signedK(vsFc)).append("; ");
 				}
 				sb.append(t(lang, "so với tiến độ FC+Inven (", "vs FC+Inven pace ("))
-						.append(String.format(Locale.ROOT, "%.1f × %d/%d = %.1f", CmText.r1(a.fluct()), actDay, snapshot.n(), paceFluct))
+						.append(paceFormula(a.fluct(), snapshot, actDay, paceFluct, lang))
 						.append(") ").append(paceWord(vsFluct, lang)).append(' ').append(CmText.signedK(vsFluct));
 				if (a.currentRate() != null) {
 					sb.append(t(lang, "; đang chi ", "; currently ")).append(CmText.rate(a.currentRate(), lang));
@@ -3543,15 +3593,425 @@ public class CostMonitoringLookupAnswers {
 				match + "; lookup=" + kind + "; template=yes");
 	}
 
-	// Cơ sở phần dự báo còn lại (CostMonitoringAssessment.estimateBase)
+	// =========================================================
+	// VÌ SAO 1 NGÀY CHI CAO / THẤP (1 khung) – "Vì sao PRESS T&SL ngày 14/12 chi cao?" (test 2026-12-16: trả nguyên nhân
+	// dự báo vượt của cả tháng). Nội dung: chi ngày đó, thứ hạng trong tháng, so trung bình các ngày có chi khác,
+	// vật tư tốn tiền nhất hôm đó + tỷ trọng trong chi phí TRỰC TIẾP của ngày (tổng ngày gồm cả phân bổ).
+	// =========================================================
+
+	static final String WHY_DAY = "why_day";
+
+	// Ngày chỉ là mốc ("tính đến ngày 14/12", "từ ngày 26/12") hoặc hỏi vượt / dự báo / target -> nguyên nhân cả tháng
+	private static final Pattern WHY_DAY_EXCLUDE = CostMonitoringQuestion.word(
+			"(?:den|tu|truoc|sau|het) (?:ngay|hom|\\d{1,2}/\\d{1,2})|ke tu|tinh den|until|up to|since|before|after|from"
+					+ "|vuot|du bao|du kien|exceed|exceeds|exceeded|forecast|over|target|fluct|fluc|fc|pl|ratio|inven|tien do");
+	private static final Pattern RELATIVE_DAY = CostMonitoringQuestion.word("hom qua|hom kia|yesterday");
+	// Tổng các vật tư đã liệt kê dưới mức này (% chi phí trực tiếp của ngày) -> "chi dàn trải" (cùng mốc 50% trong rules.md)
+	private static final double DAY_SPREAD_PCT = 50.0;
+
+	static boolean asksWhyDay(String question, String f) {
+		return singleDay(question, f) && !WHY_DAY_EXCLUDE.matcher(f).find();
+	}
+
+	public AnswerGuide whyDay(CostMonitoringFocus fr, String question, String f, Map<String, String> params, String lang,
+							  String match) {
+
+		// So 2 ngày: template day_compare đã xét trước (guide); còn lại (khoảng ngày, 3 ngày…) -> LLM
+		if (DAY_NUMBER.matcher(f).results().count() + RELATIVE_DAY.matcher(f).results().count() > 1) {
+			return null;
+		}
+
+		LocalDate today = loader.today();
+		CostMonitoringSnapshot snapshot = loader.load(params != null ? params : Map.of());
+		YearMonth asked = monthOfDay(f, snapshot.month(), today);
+
+		// "ngày 14/11" khi đang xem tháng 12: lấy số của tháng 11
+		if (!asked.equals(snapshot.month())) {
+			snapshot = loader.load(asked.toString(), null);
+		}
+
+		CostChartDto chart = snapshot.find(fr.div(), fr.cost());
+
+		if (chart == null || snapshot.d() < 1) {
+			return null;
+		}
+
+		String name = fr.div() + " " + fr.cost();
+		LocalDate future = futureDay(f, snapshot.month(), today);
+
+		if (future != null) {
+			Answer answer = futureDayAnswer(snapshot, List.of(fr), future, lang);
+			return new AnswerGuide(null, false, WHY_DAY, answer.text(), answer.suggestions(),
+					match + "; lookup=" + WHY_DAY + "; day=" + future + " (future); template=yes");
+		}
+
+		LocalDate day = resolveDay(question, f, snapshot.month(), today);
+
+		if (day == null) {
+			return null;
+		}
+
+		// Số của ngày = số gốc làm tròn 1 chữ số, giống top_day
+		List<Daily> days = dailies(snapshot, chart).stream()
+				.map(d -> d.raw() == null ? d : new Daily(d.date(), CmText.r1(d.raw()), d.raw()))
+				.toList();
+		Daily own = days.stream().filter(d -> d.date().equals(day)).findFirst().orElse(null);
+		String head = "**" + name + "** " + t(lang, "ngày **", "on **") + dayLabel(day, lang) + "** ";
+		StringBuilder sb = new StringBuilder(head);
+
+		if (snapshot.lastActualDay(chart) < day.getDayOfMonth() || own == null || own.amount() == null) {
+			sb.append(t(lang, "chưa có số nên chưa phân tích được.", "has no data yet, so it cannot be explained."));
+		} else if (own.shownValue() <= 0) {
+			sb.append(t(lang, "không phải ngày chi cao: ghi nhận **", "was not a high-spending day: **"))
+					.append(k1(own.amount())).append("**.");
+		} else {
+			appendWhyDay(sb, snapshot, chart, fr, days, own, lang);
+		}
+
+		sb.append("\n\n").append(footer(snapshot, lang));
+
+		List<String> suggestions = new ArrayList<>();
+		suggestions.add(t(lang, "Ngày nào " + name + " chi nhiều nhất?", "Which day did " + name + " spend the most?"));
+		if (COSTS.contains(fr.cost())) {
+			suggestions.add(t(lang, "Vật tư nào chi nhiều nhất ở " + name + "?", "Which items cost the most in " + name + "?"));
+		}
+
+		return new AnswerGuide(null, false, WHY_DAY, sb.toString().trim(), suggestions,
+				match + "; lookup=" + WHY_DAY + "; day=" + day + "; template=yes");
+	}
+
+	private void appendWhyDay(StringBuilder sb, CostMonitoringSnapshot snapshot, CostChartDto chart, CostMonitoringFocus fr,
+							  List<Daily> days, Daily own, String lang) {
+
+		List<Daily> spending = days.stream().filter(d -> d.amount() != null && d.shownValue() > 0).toList();
+		long rank = 1 + spending.stream().filter(d -> d.shownValue() > own.shownValue()).count();
+		Double avg = averageSpendingDay(snapshot, chart, own.date());
+		Double diff = CmText.subR1(own.amount(), avg);
+
+		sb.append(t(lang, "chi **", "spent **")).append(k1(own.amount())).append("**")
+				.append(rank == 1 ? t(lang, ", cao nhất trong ", ", the highest of ")
+						: t(lang, ", cao thứ " + rank + " trong ", ", ranked " + rank + " of "))
+				.append(spending.size()).append(t(lang, " ngày có chi của tháng", " spending days this month"));
+
+		if (diff != null) {
+			long shown = Math.round(diff * 10);
+			sb.append(shown > 0 ? t(lang, "; cao hơn trung bình các ngày có chi khác (", "; above the average of other spending days (")
+							: shown < 0 ? t(lang, "; thấp hơn trung bình các ngày có chi khác (", "; below the average of other spending days (")
+							: t(lang, "; bằng trung bình các ngày có chi khác (", "; equal to the average of other spending days ("))
+					.append(k1(avg)).append(')');
+			if (shown != 0) {
+				sb.append(" **").append(k1(Math.abs(diff))).append("**");
+			}
+		}
+		sb.append(".\n\n");
+
+		if (!COSTS.contains(fr.cost())) {
+			sb.append(t(lang, "OT không có chi tiết vật tư nên không xác định được nguyên nhân từ dữ liệu trên màn hình.",
+					"OT has no item details, so the cause cannot be determined from the data on screen."));
+			return;
+		}
+
+		List<CostTopItemDto> items;
+		Double direct;
+		List<String> centers = CostMonitoringSnapshot.DIV_COST_CENTERS.get(fr.div());
+
+		try {
+			items = repository.findTopItems(fr.cost(), own.date(), own.date(), centers, TOP_ITEMS_ONE).stream()
+					.filter(i -> i.amountK() != null && i.amountK() > 0)
+					.toList();
+			direct = CmText.r2(repository.findTotal(fr.cost(), own.date(), own.date(), centers));
+		} catch (RuntimeException e) {
+			log.warn("Assistant lookup: cannot load day items error={}", e.getClass().getSimpleName());
+			sb.append(t(lang, "Chưa đọc được chi tiết vật tư của ngày này, bạn hỏi lại sau.",
+					"Item details for this day could not be loaded, please ask again later."));
+			return;
+		}
+
+		// Tổng ngày = trực tiếp + phân bổ, điều chỉnh (số 1 chữ số, giống day_compare). Test 2026-12-16: cột ngày 11.9 K$
+		// nhưng bảng giao dịch chỉ có 7.21 K$, câu trả lời cũ không nói phần chênh là gì
+		Double directShown = direct == null ? Double.valueOf(0.0) : CmText.r1(direct);
+		Double rest = CmText.subR1(own.amount(), directShown);
+		sb.append(t(lang, "Trong đó:", "Of which:")).append('\n')
+				.append(t(lang, "- Chi phí trực tiếp (vật tư xuất kho): **", "- Direct cost (issued items): **")).append(k1(directShown)).append("**\n")
+				.append(t(lang, "- Phân bổ F2/HT2/HT-G + điều chỉnh: **", "- F2/HT2/HT-G allocation + adjustments: **")).append(k1(rest)).append("**");
+		if (rest > 0 && rest <= own.amount()) {
+			sb.append(" (").append(CmText.pct1(rest / own.amount() * 100)).append(t(lang, " tổng ngày)", " of the day total)"));
+		}
+		sb.append("\n\n");
+
+		if (items.isEmpty()) {
+			sb.append(t(lang, "Không có dòng xuất vật tư trực tiếp nào trong ngày này.", "No direct item lines on this day."));
+			return;
+		}
+
+		sb.append(t(lang, "**Vật tư tốn tiền nhất hôm đó:**", "**Top items by spending that day:**")).append('\n');
+		int i = 0;
+		for (CostTopItemDto item : items) {
+			sb.append(++i).append(". ").append(itemLine(item, null, false, true, lang)).append('\n');
+		}
+
+		// Tổng / tỷ trọng từ số hiển thị (2 chữ số); có dòng trả lại làm tổng ngày nhỏ hơn tổng top -> không ghi tỷ trọng
+		Double top = CmText.r2(items.stream().mapToDouble(x -> CmText.r2(x.amountK())).sum());
+		if (direct != null && direct > 0 && top <= direct) {
+			double pct = top / direct * 100;
+			sb.append('\n').append(t(lang, items.size() + " vật tư này = ", "These " + items.size() + " items = "))
+					.append(k2(top)).append(t(lang, ", chiếm **", ", **")).append(CmText.pct1(pct))
+					.append(t(lang, "** chi phí trực tiếp của ngày (", "** of that day's direct cost (")).append(k2(direct)).append(')')
+					.append(pct < DAY_SPREAD_PCT
+							? t(lang, " → chi dàn trải ở nhiều vật tư, không phải do một món lớn.",
+							" → spending was spread over many items, not one large item.") : ".")
+					.append('\n');
+		}
+
+		sb.append('\n').append('_').append(t(lang,
+				"Danh sách vật tư và bảng giao dịch chỉ gồm chi phí trực tiếp.",
+				"The item list and the transaction table are direct cost only.")).append('_');
+	}
+
+	// =========================================================
+	// SO 2 NGÀY (1 khung) – "Vì sao PRESS T&SL ngày 14/12 chi cao hơn ngày 1/12?", "So sánh ngày 14/12 với ngày 1/12"
+	// (test 2026-12-16: explain_variance chỉ có vật tư của ngày chi cao nhất nên LLM không giải thích được).
+	//   Chênh = chênh chi phí trực tiếp + chênh (phân bổ F2/HT2/HT-G + điều chỉnh): tính từ số 1 chữ số nên cộng đúng
+	//   Vật tư chênh nhiều nhất mỗi chiều: số 2 chữ số, chỉ chi phí trực tiếp
+	// =========================================================
+
+	static final String DAY_COMPARE = "day_compare";
+	private static final Pattern DAY_COMPARE_WORD = CostMonitoringQuestion.word(
+			"hon|so voi|voi|so sanh|khac|chenh|chenh lech|vs|versus|than|compare|compared|difference");
+	// "ngày 10-14/12", "ngày 10 đến 14": khoảng ngày, không phải so 2 ngày
+	private static final Pattern DAY_RANGE = Pattern.compile("\\d\\s*(?:-|–|den|to)\\s*(?:ngay\\s+)?\\d");
+	private static final Pattern DAY_TOKEN = Pattern.compile(
+			"(?<![\\p{L}\\p{N}])(?:(hom qua|yesterday)|(hom kia)"
+					+ "|ngay\\s+(\\d{1,2})(?:(?:/|\\s+thang\\s+)(\\d{1,2}))?|(\\d{1,2})/(\\d{1,2}))(?![\\p{L}\\p{N}])");
+	private static final int DAY_COMPARE_ITEMS = 3;
+
+	// Đúng 2 ngày khác nhau, theo thứ tự trong câu; không phải câu so 2 ngày / ngày không hợp lệ -> rỗng
+	static List<LocalDate> comparedDays(String f, YearMonth viewed, LocalDate today) {
+
+		if (!DAY_COMPARE_WORD.matcher(f).find() || DAY_RANGE.matcher(f).find() || WHY_DAY_EXCLUDE.matcher(f).find()
+				|| PREV_MONTH_REF.matcher(f).find()) {
+			return List.of();
+		}
+
+		List<LocalDate> days = new ArrayList<>();
+		java.util.regex.Matcher m = DAY_TOKEN.matcher(f);
+
+		while (m.find()) {
+			if (m.group(1) != null) {
+				days.add(today.minusDays(1));
+			} else if (m.group(2) != null) {
+				days.add(today.minusDays(2));
+			} else {
+				int d = Integer.parseInt(m.group(3) != null ? m.group(3) : m.group(5));
+				YearMonth month = askedMonth(m.group(3) != null ? m.group(4) : m.group(6), viewed, today);
+				if (d < 1 || d > month.lengthOfMonth()) {
+					return List.of();
+				}
+				days.add(month.atDay(d));
+			}
+		}
+
+		return days.size() == 2 && !days.get(0).equals(days.get(1)) ? days : List.of();
+	}
+
+	private AnswerGuide dayCompare(String question, String f, Map<String, String> params, String lang) {
+
+		// Hỏi theo Category / máy / cost center -> LLM
+		if (dimension(question, f) != null) {
+			return null;
+		}
+
+		CostMonitoringFocus fr = CostMonitoringQuestion.frame(question, params);
+		List<LocalDate> days = fr == null ? List.of() : comparedDays(f, loader.month(params), loader.today());
+
+		if (days.isEmpty()) {
+			return null;
+		}
+
+		LocalDate a = days.get(0);
+		LocalDate b = days.get(1);
+		String name = fr.div() + " " + fr.cost();
+		CostMonitoringSnapshot viewed = loader.load(params);
+		Double totalA = dayTotal(viewed, fr, a);
+		Double totalB = dayTotal(viewed, fr, b);
+		StringBuilder sb = new StringBuilder();
+
+		if (totalA == null || totalB == null) {
+			String missing = String.join(t(lang, " và ", " and "), java.util.stream.Stream
+					.of(totalA == null ? a : null, totalB == null ? b : null)
+					.filter(java.util.Objects::nonNull).map(d -> "**" + dayLabel(d, lang) + "**").toList());
+			sb.append("**").append(name).append("** ").append(t(lang, "chưa có số ngày ", "has no data yet for "))
+					.append(missing).append(t(lang, " nên chưa so sánh được.", ", so the days cannot be compared."));
+		} else {
+			appendDayCompare(sb, fr, a, b, totalA, totalB, lang);
+		}
+
+		return new AnswerGuide(null, false, DAY_COMPARE, sb.toString().trim(), List.of(
+				t(lang, "Vì sao " + name + " ngày " + ddmm(a) + " chi cao?", "Why was " + name + " spending high on " + ddmm(a) + "?"),
+				t(lang, "Ngày nào " + name + " chi nhiều nhất?", "Which day did " + name + " spend the most?")),
+				"lookup=" + DAY_COMPARE + "; days=" + a + "," + b + "; frames=" + name + "; template=yes");
+	}
+
+	// Chi trong ngày (số gốc làm tròn 1 chữ số, giống why_day / top_day); ngày chưa có số -> null
+	private Double dayTotal(CostMonitoringSnapshot viewed, CostMonitoringFocus fr, LocalDate day) {
+
+		YearMonth month = YearMonth.from(day);
+		CostMonitoringSnapshot snapshot = month.equals(viewed.month()) ? viewed : loader.load(month.toString(), null);
+		CostChartDto chart = snapshot.find(fr.div(), fr.cost());
+
+		if (chart == null || snapshot.d() < 1 || snapshot.lastActualDay(chart) < day.getDayOfMonth()) {
+			return null;
+		}
+
+		return dailies(snapshot, chart).stream().filter(d -> d.date().equals(day)).findFirst()
+				.map(d -> d.raw() != null ? CmText.r1(d.raw()) : d.amount()).orElse(null);
+	}
+
+	private void appendDayCompare(StringBuilder sb, CostMonitoringFocus fr, LocalDate a, LocalDate b, Double totalA,
+								  Double totalB, String lang) {
+
+		Double diff = CmText.subR1(totalA, totalB);
+		long shown = Math.round(diff * 10);
+
+		sb.append("**").append(fr.div()).append(' ').append(fr.cost()).append("**: ")
+				.append(t(lang, "ngày **", "**")).append(dayLabel(a, lang)).append(t(lang, "** chi **", "** spent **")).append(k1(totalA))
+				.append(t(lang, "**, ngày **", "**, **")).append(dayLabel(b, lang)).append(t(lang, "** chi **", "** spent **")).append(k1(totalB))
+				.append("** → ").append(t(lang, "ngày ", "")).append(ddmm(a));
+		if (shown == 0) {
+			sb.append(t(lang, " bằng ngày ", " equals ")).append(ddmm(b));
+		} else {
+			sb.append(shown > 0 ? t(lang, " cao hơn **", " is higher by **") : t(lang, " thấp hơn **", " is lower by **"))
+					.append(k1(Math.abs(diff))).append("**");
+			if (totalB > 0) {
+				sb.append(" (").append(CmText.signedPct1(diff / totalB * 100)).append(')');
+			}
+		}
+		sb.append(".\n\n");
+
+		if (!COSTS.contains(fr.cost())) {
+			sb.append(t(lang, "OT không có chi tiết vật tư nên không xác định được nguyên nhân từ dữ liệu trên màn hình.",
+					"OT has no item details, so the cause cannot be determined from the data on screen."));
+			return;
+		}
+
+		List<String> centers = CostMonitoringSnapshot.DIV_COST_CENTERS.get(fr.div());
+		Map<String, Double> itemsA;
+		Map<String, Double> itemsB;
+		Double directA;
+		Double directB;
+
+		try {
+			itemsA = amounts(null, fr.cost(), a, a, centers, lang);
+			itemsB = amounts(null, fr.cost(), b, b, centers, lang);
+			directA = directTotal(fr.cost(), a, centers);
+			directB = directTotal(fr.cost(), b, centers);
+		} catch (RuntimeException e) {
+			log.warn("Assistant lookup: cannot load day compare items error={}", e.getClass().getSimpleName());
+			sb.append(t(lang, "Chưa đọc được chi tiết vật tư của 2 ngày này, bạn hỏi lại sau.",
+					"Item details for these days could not be loaded, please ask again later."));
+			return;
+		}
+
+		Double restA = CmText.subR1(totalA, directA);
+		Double restB = CmText.subR1(totalB, directB);
+		Double directDiff = CmText.subR1(directA, directB);
+		Double restDiff = CmText.subR1(restA, restB);
+
+		sb.append(t(lang, "**Chênh đến từ đâu** (", "**Where the gap comes from** (")).append(ddmm(a))
+				.append(t(lang, " so với ", " vs ")).append(ddmm(b)).append("):\n");
+		appendGapLine(sb, t(lang, "Chi phí trực tiếp", "Direct cost"), directA, directB, directDiff, lang);
+		appendGapLine(sb, t(lang, "Phân bổ F2/HT2/HT-G + điều chỉnh", "F2/HT2/HT-G allocation + adjustments"), restA, restB, restDiff, lang);
+
+		// Phần cùng chiều với mức chênh và lớn hơn phần còn lại
+		if (shown != 0) {
+			double byDirect = directDiff * Math.signum(diff);
+			double byRest = restDiff * Math.signum(diff);
+			long gap = Math.round((byDirect - byRest) * 10);
+			sb.append(gap == 0 ? t(lang, "→ Hai phần góp như nhau vào mức chênh.", "→ Both parts contribute equally to the gap.")
+					: gap > 0 ? t(lang, "→ Chênh chủ yếu do **chi phí trực tiếp**.", "→ The gap is mainly from **direct cost**.")
+					: t(lang, "→ Chênh chủ yếu do **phần phân bổ + điều chỉnh**, không phải do vật tư mua trực tiếp.",
+					"→ The gap is mainly from **allocation + adjustments**, not directly issued items.")).append('\n');
+		}
+
+		Set<String> labels = new LinkedHashSet<>(itemsA.keySet());
+		labels.addAll(itemsB.keySet());
+		List<Change> changes = labels.stream()
+				.map(l -> new Change(CmText.clean(l), CmText.r2(itemsA.getOrDefault(l, 0.0)), CmText.r2(itemsB.getOrDefault(l, 0.0))))
+				.sorted(Comparator.comparingDouble(Change::diff).reversed())
+				.toList();
+
+		appendDayItems(sb, a, b, changes.stream().filter(c -> c.diff() > 0).limit(DAY_COMPARE_ITEMS).toList(), false, lang);
+		appendDayItems(sb, b, a, changes.stream().filter(c -> c.diff() < 0)
+				.sorted(Comparator.comparingDouble(Change::diff)).limit(DAY_COMPARE_ITEMS).toList(), true, lang);
+
+		sb.append("\n_").append(t(lang, "Danh sách vật tư chỉ tính chi phí trực tiếp; đây là các mục chênh nhiều nhất nên cộng lại không bằng mức chênh.",
+				"Items are direct cost only; these are the largest differences, so they do not add up to the gap.")).append('_');
+	}
+
+	// Chi phí trực tiếp của 1 ngày, 1 chữ số; không có dòng nào -> 0
+	private Double directTotal(String cost, LocalDate day, List<String> centers) {
+		Double total = repository.findTotal(cost, day, day, centers);
+		return total == null ? 0.0 : CmText.r1(total);
+	}
+
+	private static void appendGapLine(StringBuilder sb, String label, Double a, Double b, Double diff, String lang) {
+		sb.append("- ").append(label).append(": ").append(k1(a)).append(t(lang, " so với ", " vs ")).append(k1(b))
+				.append(" (").append(CmText.signedK(diff)).append(")\n");
+	}
+
+	// Vật tư chi nhiều hơn ở ngày high so với ngày low; reversed: high = previous của Change
+	private static void appendDayItems(StringBuilder sb, LocalDate high, LocalDate low, List<Change> items, boolean reversed,
+									   String lang) {
+
+		if (items.isEmpty()) {
+			return;
+		}
+
+		sb.append('\n').append(t(lang, "**Vật tư chi nhiều hơn ở ngày ", "**Items with higher spending on ")).append(ddmm(high)).append(":**\n");
+		int i = 0;
+		for (Change c : items) {
+			sb.append(++i).append(". **").append(c.label()).append("**: ")
+					.append(k2(reversed ? c.previous() : c.current())).append(t(lang, ", ngày ", ", on ")).append(ddmm(low))
+					.append(t(lang, " là ", " ")).append(k2(reversed ? c.current() : c.previous()))
+					.append(t(lang, " → hơn **", " → **")).append(k2(Math.abs(c.diff()))).append(t(lang, "**\n", "** more\n"));
+		}
+	}
+
+	// Tháng của "ngày N/M": M ghi trong câu (lần gần nhất không sau tháng hiện tại); không ghi -> tháng đang xem
+	private static YearMonth monthOfDay(String f, YearMonth viewed, LocalDate today) {
+
+		java.util.regex.Matcher n = DAY_NUMBER.matcher(f);
+		return askedMonth(!n.find() ? null : n.group(1) != null ? n.group(2) : n.group(4), viewed, today);
+	}
+
+	private static YearMonth askedMonth(String mm, YearMonth viewed, LocalDate today) {
+
+		if (mm == null || Integer.parseInt(mm) < 1 || Integer.parseInt(mm) > 12
+				|| Integer.parseInt(mm) == viewed.getMonthValue()) {
+			return viewed;
+		}
+
+		YearMonth month = YearMonth.of(viewed.getYear(), Integer.parseInt(mm));
+		return month.isAfter(YearMonth.from(today)) ? month.minusYears(1) : month;
+	}
+
+	// Cơ sở phần dự báo còn lại (CostMonitoringAssessment.estimateBase). Estimate theo lịch nhà máy (WD_All), khác lịch văn phòng
+	// (WD_Office) của tiến độ -> ghi rõ để không lẫn với "13/27 ngày làm việc"
 	private static String restBasis(String base, String lang) {
 		if ("PL".equals(base)) {
-			return t(lang, "phân bổ PL Simu theo ngày làm việc còn lại", "PL Simu spread over remaining working days");
+			return t(lang, "phân bổ PL Simu theo lịch nhà máy", "PL Simu spread by the factory calendar");
 		}
 		if ("FC".equals(base)) {
-			return t(lang, "phân bổ FC theo ngày làm việc còn lại (chưa có PL)", "FC spread over remaining working days (no PL)");
+			return t(lang, "phân bổ FC theo lịch nhà máy (chưa có PL)", "FC spread by the factory calendar (no PL)");
 		}
 		return t(lang, "theo nhịp FC+Inven", "at FC+Inven pace");
+	}
+
+	// "161.7 × 13/27 ngày làm việc = 77.9"; không có ngày nghỉ trong lịch -> "508.2 × 18/30 = 304.9"
+	private static String paceFormula(Double target, CostMonitoringSnapshot snapshot, int day, Double result, String lang) {
+		return String.format(Locale.ROOT, "%.1f × %d/%d%s = %.1f", CmText.r1(target), snapshot.workingDaysTo(day),
+				snapshot.workingDays(),
+				snapshot.workingDays() < snapshot.n() ? t(lang, " ngày làm việc", " working days") : "", result);
 	}
 
 	// Chênh so với tiến độ: dương = nhanh hơn

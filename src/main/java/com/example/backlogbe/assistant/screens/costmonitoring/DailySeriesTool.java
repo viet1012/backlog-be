@@ -25,7 +25,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitor
 // Chuỗi theo ngày của 1 khung, từ ngày 1 đến ngày D; month_end=true (hỏi đúng 1 khung) -> đến cuối tháng
 // (nhãn theo lang):
 //   ngày|thứ|ngày nghỉ|WD_Office|chi trong ngày|Actual cộng dồn|Estimate (MTD)|Fluct (giá trị trong ngày)
-//   |Fluct theo tiến độ|% đã dùng|% thời gian
+//   |Fluct theo tiến độ|% đã dùng|% ngày làm việc đã qua
 //   Estimate (MTD) = Est_MTD của SP (đường Estimate: Actual cuối + COALESCE(PL, FC) theo ngày làm việc), có từ ngày
 //                  Actual cuối; ngày sau D (chỉ khi month_end=true) chỉ có Estimate / Fluct (chưa có Actual).
 //                  Tháng đã kết thúc: D = N.
@@ -37,9 +37,9 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitor
 //   WD_Office    = giá trị WD_Office (0 = văn phòng nghỉ, 1 = làm việc); không có -> trống
 //   daily        = Act MTD hôm đó − Act MTD gần nhất trước đó
 //   FluctDay     = Fluct cả tháng tính tại ngày đó (point.fluctTgt, đúng như tooltip chart)
-//   Fluct theo tiến độ = FluctDay / N × ngày
+//   Fluct theo tiến độ = FluctDay × ngày làm việc đã qua / ngày làm việc cả tháng ("FC+Inven lũy kế" của màn hình chi tiết)
 //   % đã dùng    = Actual cộng dồn / FluctDay × 100
-//   % thời gian  = ngày / N × 100
+//   % ngày làm việc đã qua = tiến độ chuẩn (CostMonitoringSnapshot.elapsedShare)
 // So sánh trong ngày dùng FluctDay, không dùng Fluct cuối tháng.
 // Dòng đối chiếu cuối: Σ chi trong ngày = Actual cộng dồn mới nhất (telescoping trên số 1 chữ số),
 //   kèm danh sách ngày âm (trả hàng / điều chỉnh) – CostMonitoringDetailService dùng cùng cách tính.
@@ -66,7 +66,7 @@ public class DailySeriesTool implements AssistantTool {
 		return "Lấy chi phí theo từng ngày của 1 khung trong tháng đang xem (thứ trong tuần, ngày nhà máy nghỉ, "
 				+ "WD_Office, chi trong ngày, "
 				+ "Actual cộng dồn, Estimate (MTD) dự kiến, FC+Inven của chính ngày đó, FC+Inven theo tiến độ, % đã dùng, "
-				+ "% thời gian), từ ngày 1 đến ngày có dữ liệu mới nhất, kèm Estimate cuối tháng và ngày dự kiến vượt FC+Inven. "
+				+ "% ngày làm việc đã qua), từ ngày 1 đến ngày có dữ liệu mới nhất, kèm Estimate cuối tháng và ngày dự kiến vượt FC+Inven. "
 				+ "Dùng cho câu hỏi về xu hướng theo ngày, một ngày cụ thể, ngày nào chi nhiều, tăng đột biến, "
 				+ "đến ngày X dự kiến bao nhiêu, khi nào vượt FC+Inven.";
 	}
@@ -124,11 +124,11 @@ public class DailySeriesTool implements AssistantTool {
 		sb.append(t(lang,
 				"[Chi phí theo ngày] cột=ngày|thứ|ngày nghỉ (nhà máy, WD_All=0)|WD_Office (0 = văn phòng nghỉ)"
 						+ "|chi trong ngày|Actual cộng dồn|Estimate (MTD, dự kiến cộng dồn)|FC+Inven (giá trị trong ngày)"
-						+ "|FC+Inven theo tiến độ|% đã dùng|% thời gian"
+						+ "|FC+Inven theo tiến độ|% đã dùng|% ngày làm việc đã qua"
 						+ (monthEnd ? " (ngày sau D chưa tới: chỉ có Estimate, không phải Actual)" : ""),
 				"[Daily cost] cols=day|weekday|holiday (factory, WD_All=0)|WD_Office (0 = office closed)"
 						+ "|spent that day|cumulative actual|Estimate (MTD, expected cumulative)|FC+Inven (value on that day)"
-						+ "|FC+Inven by pace|% used|% of time"
+						+ "|FC+Inven by pace|% used|% of working days elapsed"
 						+ (monthEnd ? " (days after D have not come yet: Estimate only, not Actual)" : ""))).append('\n');
 
 		Double lastMtd = 0.0;
@@ -158,11 +158,10 @@ public class DailySeriesTool implements AssistantTool {
 			}
 
 			Double fluctDay = point.fluctTgt();
-			Double fluctByPace = fluctDay != null && n > 0 ? fluctDay / n * day : null;
-			Double usedPct = point.actMtd() != null && fluctDay != null && fluctDay != 0
-					? point.actMtd() / fluctDay * 100
-					: null;
-			double timePct = n > 0 ? (double) day / n * 100 : 0;
+			double elapsedShare = snapshot.elapsedShare(day);
+			Double fluctByPace = CostMonitoringAssessment.paceTarget(fluctDay, elapsedShare * 100);
+			Double usedPct = CostMonitoringAssessment.pctOf(point.actMtd(), fluctDay);
+			double timePct = elapsedShare * 100;
 
 			WorkingDay wd = workingDays.get(point.date());
 

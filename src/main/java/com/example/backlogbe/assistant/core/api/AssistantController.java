@@ -59,8 +59,14 @@ public class AssistantController {
 		String clientKey = AssistantRateLimiter.clientKey(employeeId, httpRequest.getRemoteAddr());
 		rateLimiter.check(clientKey);
 
+		// Chỉ mã NV từ token mới được dùng LLM bên ngoài (header X-Employee-Id giả được, audit sẽ sai người)
+		String verifiedUserId = CurrentUser.of(httpRequest)
+				.filter(CurrentUser::tokenAuthenticated)
+				.map(CurrentUser::empCode)
+				.orElse(null);
+
 		return ResponseEntity.ok(
-				chatOrchestrator.chat(request, employeeId, clientKey)
+				chatOrchestrator.chat(request, employeeId, clientKey, verifiedUserId)
 		);
 	}
 

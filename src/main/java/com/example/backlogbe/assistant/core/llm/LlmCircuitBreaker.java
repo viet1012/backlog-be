@@ -2,6 +2,7 @@ package com.example.backlogbe.assistant.core.llm;
 
 import com.example.backlogbe.assistant.core.config.AssistantProperties;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,7 +34,18 @@ public class LlmCircuitBreaker {
 	private final AtomicBoolean trialInFlight = new AtomicBoolean(false);
 	private final AtomicLong trialStartedNanos = new AtomicLong(0);
 
+	// Tên trong log, phân biệt các LLM
+	private final String name;
+
+	// Bean: LLM nội bộ (LM Studio)
+	@Autowired
 	public LlmCircuitBreaker(AssistantProperties props) {
+		this("local", props);
+	}
+
+	// Mạch riêng cho LLM khác (cùng ngưỡng assistant.llm.circuit-*)
+	public LlmCircuitBreaker(String name, AssistantProperties props) {
+		this.name = name;
 		this.threshold = props.getLlm().getCircuitFailureThreshold();
 		this.openNanos = Math.max(0, props.getLlm().getCircuitOpenSeconds()) * 1_000_000_000L;
 	}
@@ -66,7 +78,7 @@ public class LlmCircuitBreaker {
 	public void recordSuccess() {
 
 		if (consecutiveFailures.getAndSet(0) >= threshold && threshold > 0) {
-			log.info("Assistant: LLM circuit closed");
+			log.info("Assistant: LLM circuit closed llm={}", name);
 		}
 		trialInFlight.set(false);
 	}
@@ -78,7 +90,7 @@ public class LlmCircuitBreaker {
 
 		if (threshold > 0 && failures >= threshold) {
 			openUntilNanos.set(System.nanoTime() + openNanos);
-			log.warn("Assistant: LLM circuit open failures={} openSeconds={}", failures, openNanos / 1_000_000_000L);
+			log.warn("Assistant: LLM circuit open llm={} failures={} openSeconds={}", name, failures, openNanos / 1_000_000_000L);
 		}
 	}
 

@@ -220,7 +220,7 @@ public class CostMonitoringDetailService {
 				CmText.r1(act),
 				estimate,
 				estimateNote,
-				a.pct() != null ? CmText.r1(a.pct()) : null,
+				CmText.r1(a.usedPct()),
 				currentRate,
 				projectedEom,
 				CmText.subR1(projectedEom, fluct),

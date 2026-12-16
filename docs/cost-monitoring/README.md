@@ -201,7 +201,7 @@ Có **hai** cách dự báo. N = số ngày trong tháng, D = ngày có Actual m
 
 | | Cách tính | Dùng để |
 |---|---|---|
-| **Chính** – `estimate*` | Estimate ngày cuối tháng; không có thì Actual + FC+Inven / N × (N − D) | Quyết định trạng thái, đếm "N khung dự báo vượt" |
+| **Chính** – `estimate*` | Estimate ngày cuối tháng; không có thì Actual + FC+Inven × phần ngày làm việc còn lại (`WD_Office`) | Quyết định trạng thái, đếm "N khung dự báo vượt" |
 | **Phụ** – `projected*` | Actual / D × N | Tham khảo. Màn hình phải ghi rõ "theo tốc độ chi hiện tại" |
 
 Trạng thái `forecast.status`:

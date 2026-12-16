@@ -23,7 +23,8 @@ import java.util.Map;
 //   <assistant.audit.dir>/assistant-audit-yyyy-MM-dd.jsonl, UTF-8, giữ 90 ngày, ghi bất đồng bộ,
 //   KHÔNG vào log chung. assistant.audit.enabled = false -> không ghi.
 // Mỗi request /api/assistant/chat: đúng 1 dòng JSON (thành công hoặc lỗi), field xem docs/assistant/README.md.
-// Đây là nơi DUY NHẤT được ghi câu hỏi / câu trả lời / params; log chung vẫn không ghi.
+// Cùng với claude.audit_log (core/llm/claude/ClaudeAuditLog), đây là nơi DUY NHẤT được ghi câu hỏi / câu trả lời /
+// params; log chung vẫn không ghi.
 // Lỗi khi ghi audit không làm hỏng request (chỉ log WARN tên lỗi, không kèm nội dung).
 // =========================================================
 @Slf4j
@@ -121,6 +122,7 @@ public class AssistantAuditLogger {
 
 		for (AssistantAuditTrace.LlmCall c : calls) {
 			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("model", c.model());
 			m.put("ms", c.ms());
 			m.put("promptTokens", c.promptTokens());
 			m.put("completionTokens", c.completionTokens());

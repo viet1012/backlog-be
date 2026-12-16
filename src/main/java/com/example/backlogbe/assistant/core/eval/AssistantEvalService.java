@@ -40,6 +40,9 @@ public class AssistantEvalService {
 	private static final String EVAL_PATH = "assistant/screens/%s/eval.json";
 	private static final String LANG = "vi";
 
+	// UserId trong claude.audit_log khi assistant.claude.enabled=true (quy ước job tự động: SYSTEM:<tên job>)
+	private static final String EVAL_USER_ID = "SYSTEM:eval";
+
 	private final ChatOrchestrator chatOrchestrator;
 	private final ObjectMapper objectMapper;
 
@@ -72,6 +75,7 @@ public class AssistantEvalService {
 
 		long start = System.nanoTime();
 		AssistantAuditTrace trace = new AssistantAuditTrace(AssistantAuditTrace.SOURCE_EVAL, null);
+		trace.verifiedUserId(EVAL_USER_ID);
 
 		try {
 			Map<String, String> params = new HashMap<>(c.params() != null ? c.params() : Map.of());

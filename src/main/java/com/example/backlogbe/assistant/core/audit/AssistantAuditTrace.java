@@ -11,7 +11,7 @@ import java.util.Map;
 public class AssistantAuditTrace {
 
 	// 1 lần gọi LLM; finishReason = "error" khi lần gọi lỗi (timeout / HTTP / không kết nối)
-	public record LlmCall(long ms, Integer promptTokens, Integer completionTokens, String finishReason) {
+	public record LlmCall(String model, long ms, Integer promptTokens, Integer completionTokens, String finishReason) {
 	}
 
 	// 1 lần chạy tool; round = 0 là pre-fetch; output: kết quả gửi model (chỉ ghi cho pre-fetch, null với tool model gọi)
@@ -29,6 +29,7 @@ public class AssistantAuditTrace {
 	// "chat" (POST /api/assistant/chat) | "eval" (POST /api/assistant/eval)
 	final String source;
 	String userId;
+	private String verifiedUserId;
 	String screenKey;
 	String lang;
 	Map<String, String> params;
@@ -92,7 +93,17 @@ public class AssistantAuditTrace {
 	}
 
 	public void llmCall(long ms, Integer promptTokens, Integer completionTokens, String finishReason) {
-		llmCalls.add(new LlmCall(ms, promptTokens, completionTokens, finishReason));
+		llmCalls.add(new LlmCall(model, ms, promptTokens, completionTokens, finishReason));
+	}
+
+	// Mã người gọi đã xác thực (hoặc "SYSTEM:<tên job>") – điều kiện bắt buộc để gửi dữ liệu ra LLM bên ngoài.
+	// null = chưa xác thực -> chỉ dùng LLM nội bộ. Không ghi vào file audit (đã có userId).
+	public void verifiedUserId(String verifiedUserId) {
+		this.verifiedUserId = verifiedUserId;
+	}
+
+	public String verifiedUserId() {
+		return verifiedUserId;
 	}
 
 	// output chỉ giữ cho pre-fetch (round 0)

@@ -86,6 +86,7 @@ final class CostMonitoringAnswerTemplate {
 		}
 
 		CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, closed, lang, true);
+		CostMonitoringAnswerGuide.appendNearlyUsedUp(sb, frames, lang, true);
 	}
 
 
@@ -98,10 +99,10 @@ final class CostMonitoringAnswerTemplate {
 		Frame top = frames.get(0);
 
 		if (closed) {
-			sb.append(top.a().pct() == null
+			sb.append(top.a().usedPct() == null
 					? t(lang, "Tháng đã kết thúc; chưa đủ dữ liệu để xếp hạng.", "Month closed; not enough data to rank.")
 					: t(lang, "Tháng đã kết thúc. Đứng đầu theo Actual / FC+Inven: **", "Month closed. Top by Actual / FC+Inven: **")
-					+ top.name() + "** (" + t(lang, "Actual bằng ", "Actual at ") + CmText.pct1(top.a().pct())
+					+ top.name() + "** (" + t(lang, "Actual bằng ", "Actual at ") + CmText.pct1(top.a().usedPct())
 					+ t(lang, " FC+Inven; ", " of FC+Inven; ") + CmText.monthResult(top.a(), lang) + ").")
 					.append('\n');
 
@@ -135,6 +136,7 @@ final class CostMonitoringAnswerTemplate {
 
 		CostMonitoringAnswerGuide.appendRanking(sb, frames, lang, true);
 		CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, false, lang, true);
+		CostMonitoringAnswerGuide.appendNearlyUsedUp(sb, frames, lang, true);
 	}
 
 

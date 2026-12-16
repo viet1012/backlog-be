@@ -72,6 +72,7 @@ public class CostMonitoringAnswerGuide {
 	private final CostMonitoringManagerAnswers managerAnswers;
 	private final CostMonitoringItemAnswers itemAnswers;
 	private final CostMonitoringRangeAnswers rangeAnswers;
+	private final ExplainVarianceTool explainVariance;
 
 	// Câu hỏi về khoảng nhiều tháng (ChatOrchestrator -> answerGuideForRange): chỉ template tính theo cả khoảng
 	// (vật tư xuất nhiều lần nhất / 1 vật tư; top vật tư / máy / cost center / Category; tổng hợp theo từng tháng).
@@ -634,10 +635,18 @@ public class CostMonitoringAnswerGuide {
 			case COMPARE -> {
 				AnswerGuide direct = detail ? null : compareTemplate(plan, folded, params, lang, intent, match);
 				yield direct != null ? direct
-						: new AnswerGuide(compareConclusion(plan, params, lang), !detail, intent, null, List.of(), match);
+						: new AnswerGuide(compareConclusion(plan, params, lang, detail), !detail, intent, null, List.of(), match);
 			}
 			// Nguyên nhân: khối sự kiện + chỉ thị; vẫn cho gọi tool (có thể cần get_top_items / get_daily_series)
 			case WHY -> {
+				// "Vì sao X ngày 14/12 chi cao": nguyên nhân của ĐÚNG ngày đó, không phải nguyên nhân dự báo vượt cả tháng
+				// (test 2026-12-16). Không xác định được 1 ngày / so 2 ngày -> LLM, không dùng kết luận cả tháng
+				if (!detail && plan.costs().size() == 1 && (plan.match() == null || !plan.match().previousMonth())
+						&& CostMonitoringLookupAnswers.asksWhyDay(question, folded)) {
+					AnswerGuide whyDay = lookupAnswers.whyDay(new CostMonitoringFocus(plan.div(), plan.costs().get(0)),
+							question, folded, params, lang, match);
+					yield whyDay != null ? whyDay : AnswerGuide.matchOnly(intent, match + "; day=unresolved");
+				}
 				// Tiền đề sai ("vì sao thấp hơn target" khi thực tế chi nhanh / dự báo vượt): trả lời bằng code
 				AnswerGuide premise = wrongPremise(plan, folded, params, lang, intent, match);
 				if (premise != null) {
@@ -660,7 +669,12 @@ public class CostMonitoringAnswerGuide {
 						yield why;
 					}
 				}
-				yield new AnswerGuide(whyConclusion(plan, params, lang), false, intent, null, List.of(), match);
+				// "So với tháng trước / cùng kỳ, nguyên nhân do đâu": nguyên nhân của mức TĂNG / GIẢM so với cùng kỳ,
+				// không phải nguyên nhân dự báo vượt (test 2026-12-16)
+				String samePeriod = plan.match() != null && plan.match().previousMonth()
+						? samePeriodConclusion(plan, params, lang) : null;
+				yield new AnswerGuide(samePeriod != null ? samePeriod : whyConclusion(plan, params, lang),
+						false, intent, null, List.of(), samePeriod != null ? match + "; conclusion=same_period" : match);
 			}
 			case FRAME -> {
 				// "X thì sao / thế nào / tình hình X" (không "đánh giá / phân tích", không hỏi vật tư…): tóm tắt tính sẵn
@@ -704,7 +718,7 @@ public class CostMonitoringAnswerGuide {
 
 		CostMonitoringSnapshot snapshot = loader.load(params);
 		List<Frame> frames = frames(plan, snapshot);
-		String conclusion = conclusion(plan, snapshot, frames, lang);
+		String conclusion = conclusion(plan, snapshot, frames, lang) + worryInstruction(plan, frames, folded, lang);
 
 		if (!toolsSufficient || frames.isEmpty() || !templateEligible(plan, question, folded)) {
 			return new AnswerGuide(conclusion, toolsSufficient, intent, null, List.of(), match);
@@ -714,6 +728,31 @@ public class CostMonitoringAnswerGuide {
 				CostMonitoringAnswerTemplate.render(plan, snapshot, frames, lang),
 				CostMonitoringAnswerTemplate.suggestions(plan, snapshot, frames, lang),
 				match);
+	}
+
+	// "… có nên lo không": mở đầu bằng mức rủi ro tính sẵn (test 2026-12-16: LLM đẩy lại "do người quản lý quyết định")
+	private static final Pattern WORRY_ASK = CostMonitoringQuestion.word(
+			"nen lo|phai lo|can lo|dang lo|lo lang|dang ngai|worry|worried|worrying|concern|concerned|concerning");
+
+	private static String worryInstruction(Plan plan, List<Frame> frames, String folded, String lang) {
+
+		if (plan.intent() != ExplainVariancePrefetchRule.Intent.FORECAST_ONE || !WORRY_ASK.matcher(folded).find()) {
+			return "";
+		}
+
+		List<String> risks = frames.stream().map(f -> f.a().risk()).toList();
+		String verdict = risks.contains(CostMonitoringAssessment.RISK_HIGH)
+				? t(lang, "Có, cần chú ý (rủi ro cao).", "Yes, it needs attention (high risk).")
+				: risks.contains(CostMonitoringAssessment.RISK_WATCH)
+				? t(lang, "Chưa vượt nhưng cần theo dõi.", "Not over yet, but it needs watching.")
+				: risks.contains(CostMonitoringAssessment.RISK_OK)
+				? t(lang, "Hiện chưa cần lo.", "No need to worry for now.") : null;
+
+		return verdict == null ? "" : t(lang,
+				" Người dùng hỏi có nên lo không: mở đầu câu trả lời bằng đúng \"" + verdict + "\" (mức rủi ro hệ thống tính), "
+						+ "rồi tới câu bắt buộc ở trên. Không viết \"do người quản lý quyết định\".",
+				" The user asks whether to worry: open the answer with exactly \"" + verdict + "\" (system risk level), then the "
+						+ "mandatory sentence above. Do not write \"it is up to the manager\".");
 	}
 
 	// Template chỉ khi khớp CHẮC CHẮN đúng 1 intent template (CostMonitoringIntentClassifier.Result.certain: không có
@@ -756,7 +795,8 @@ public class CostMonitoringAnswerGuide {
 	// Mọi chênh lệch tính từ số đã làm tròn 1 chữ số.
 	// =========================================================
 
-	private String compareConclusion(Plan plan, Map<String, String> params, String lang) {
+	// detail = true: hỏi vật tư / Category / máy / cost center của các khung -> chỉ thị so danh sách top, không so dự báo
+	private String compareConclusion(Plan plan, Map<String, String> params, String lang, boolean detail) {
 
 		CostMonitoringSnapshot snapshot = loader.load(params);
 		boolean closed = snapshot.monthClosed();
@@ -783,6 +823,20 @@ public class CostMonitoringAnswerGuide {
 
 		for (Frame f : frames) {
 			sb.append("- ").append(f.name()).append(": ").append(compareLine(f.a(), closed, lang)).append('\n');
+		}
+
+		// Test 2026-12-16: hỏi so sánh vật tư nhưng câu trả lời mở đầu bằng "khung tốt hơn" và lấy vật tư của 1 ngày
+		if (detail) {
+			return sb.append(t(lang,
+					"Chỉ thị: câu hỏi so sánh VẬT TƯ / Category / máy / cost center. Gọi get_top_items cho TỪNG khung trên (OT không "
+							+ "có) rồi so: mục lớn nhất của mỗi khung (tên, K$, % của Actual), mục nào có ở cả hai, mục nào chỉ có ở "
+							+ "một khung (trong top N). CẤM thay bằng vật tư của ngày chi lớn nhất hay mục tăng so với tháng trước. "
+							+ "Không mở đầu bằng khung nào tốt hơn; tình hình chung của khung (các dòng trên) tối đa 1 câu ở cuối.",
+					"Instruction: the question compares ITEMS / categories / machines / cost centers. Call get_top_items for EACH "
+							+ "frame above (not OT) and compare: largest entries per frame (name, K$, % of Actual), entries in both, "
+							+ "entries in only one (within top N). NEVER substitute items of the top spending day or month-on-month "
+							+ "increases. Do not open with which frame is better; overall frame status at most 1 closing sentence."))
+					.toString().trim();
 		}
 
 		sb.append(betterLine(frames, closed, lang)).append('\n');
@@ -888,7 +942,7 @@ public class CostMonitoringAnswerGuide {
 
 		StringBuilder sb = new StringBuilder();
 
-		sb.append(t(lang, "đã dùng ", "used ")).append(a.pct() == null ? CmText.noData(lang) : CmText.pct1(a.pct()))
+		sb.append(t(lang, "đã dùng ", "used ")).append(a.usedPct() == null ? CmText.noData(lang) : CmText.pct1(a.usedPct()))
 				.append(t(lang, " FC+Inven (Actual ", " of FC+Inven (Actual ")).append(CmText.k1(a.act()))
 				.append("; FC+Inven ").append(CmText.k1(a.fluct())).append("; FC ").append(CmText.k1(a.fc())).append(')');
 
@@ -1055,7 +1109,7 @@ public class CostMonitoringAnswerGuide {
 
 	// % Fluct dùng để so (làm tròn 1 chữ số): dự báo chính; tháng đã kết thúc: Actual / Fluct
 	private static Double comparePct(CostMonitoringAssessment a, boolean closed) {
-		return CmText.r1(closed ? a.pct() : a.estimatePctOfFluct());
+		return CmText.r1(closed ? a.usedPct() : a.estimatePctOfFluct());
 	}
 
 
@@ -1116,7 +1170,7 @@ public class CostMonitoringAnswerGuide {
 
 		sb.append("- Actual ").append(CmText.k1(a.act()));
 		if (a.excessVsPace() != null) {
-			sb.append(t(lang, ", so với tiến độ (FC+Inven × D / N) ", ", vs pace (FC+Inven × D / N) "))
+			sb.append(t(lang, ", so với tiến độ (FC+Inven × ngày làm việc đã qua / ngày làm việc cả tháng) ", ", vs pace (FC+Inven × working days elapsed / working days in month) "))
 					.append(CmText.signedK(a.excessVsPace(),
 							t(lang, "chi nhanh hơn tiến độ", "ahead of pace"),
 							t(lang, "chi chậm hơn tiến độ", "behind pace")));
@@ -1147,6 +1201,136 @@ public class CostMonitoringAnswerGuide {
 
 		return new AnswerGuide(null, false, intent + "_premise", sb.toString().trim(), suggestions,
 				match + "; premise=" + (low ? "low" : "high") + "_mismatch");
+	}
+
+	// "Vì sao khác / nguyên nhân so với tháng trước" (1 khung): chênh Actual cùng kỳ tính sẵn (cùng cách ComparePreviousMonthTool)
+	// + chỉ thị nêu nguyên nhân CÙNG CHIỀU với mức chênh trước. Thiếu số 1 trong 2 tháng / lỗi đọc -> null (whyConclusion).
+	private String samePeriodConclusion(Plan plan, Map<String, String> params, String lang) {
+
+		CostMonitoringSnapshot current = loader.load(params);
+		String cost = plan.costs().get(0);
+		CostChartDto cur = current.find(plan.div(), cost);
+
+		if (cur == null) {
+			return null;
+		}
+
+		CostMonitoringSnapshot previous;
+		try {
+			previous = loader.load(current.month().minusMonths(1).toString(), null);
+		} catch (RuntimeException e) {
+			org.slf4j.LoggerFactory.getLogger(CostMonitoringAnswerGuide.class)
+					.warn("Assistant: previous month snapshot failed error={}", e.getClass().getSimpleName());
+			return null;
+		}
+
+		CostChartDto prev = previous.find(plan.div(), cost);
+
+		if (prev == null) {
+			return null;
+		}
+
+		int last = current.lastActualDay(cur);
+		int d = last > 0 ? Math.min(last, current.d()) : current.d();
+		int prevDay = Math.min(d, previous.n());
+
+		Double curAct = CmText.r1(current.actAt(cur, d));
+		Double prevAct = CmText.r1(previous.actAt(prev, prevDay));
+		Double diff = CmText.subR1(curAct, prevAct);
+
+		if (diff == null) {
+			return null;
+		}
+
+		CostMonitoringAssessment a = CostMonitoringAssessment.of(current, cur);
+		Double curFluct = CostMonitoringSnapshot.fluct(cur);
+		Double prevFluct = CostMonitoringSnapshot.fluct(prev);
+		boolean up = diff > 0;
+		boolean down = diff < 0;
+
+		StringBuilder sb = new StringBuilder();
+
+		sb.append(t(lang, "[KẾT LUẬN – so với cùng kỳ tháng trước, hệ thống đã tính sẵn; ",
+						"[CONCLUSION – vs same period last month, precomputed; "))
+				.append(plan.div()).append(' ').append(cost)
+				.append(t(lang, "; kỳ so sánh ", "; compared period "))
+				.append(ComparePreviousMonthTool.period(current, d, previous, prevDay)).append("]\n");
+
+		sb.append(t(lang, "- Actual cùng kỳ: ", "- Actual same period: ")).append(CmText.k1(curAct))
+				.append(t(lang, " so với ", " vs ")).append(CmText.k1(prevAct))
+				.append(" = ").append(CmText.signedK(diff))
+				.append(prevAct > 0 ? " (" + CmText.signedPct1(CmText.r1(diff / prevAct * 100)) + ")" : "")
+				.append(up ? t(lang, " – tháng này chi NHIỀU hơn", " – spending is HIGHER this month")
+						: down ? t(lang, " – tháng này chi ÍT hơn", " – spending is LOWER this month")
+						: t(lang, " – bằng nhau", " – equal")).append('\n');
+
+		sb.append("- FC: ").append(CmText.k1(cur.fcTgt())).append(t(lang, " so với ", " vs ")).append(CmText.k1(prev.fcTgt()))
+				.append(" = ").append(CmText.signedK(CmText.subR1(cur.fcTgt(), prev.fcTgt())))
+				.append("; FC+Inven: ").append(CmText.k1(curFluct)).append(t(lang, " so với ", " vs ")).append(CmText.k1(prevFluct))
+				.append(" = ").append(CmText.signedK(CmText.subR1(curFluct, prevFluct)))
+				.append(t(lang, " (target, không phải nguyên nhân chi tăng / giảm)",
+						" (targets, not a cause of higher / lower spending)")).append('\n');
+
+		if (current.monthClosed()) {
+			sb.append(t(lang, "- Kết quả tháng này: ", "- This month result: ")).append(CmText.monthResult(a, lang)).append('\n');
+		} else {
+			sb.append(t(lang, "- Dự báo tháng này: ", "- This month forecast: ")).append(CmText.estimateBrief(a, lang)).append('\n');
+		}
+
+		String changes = samePeriodChanges(current, cur, plan.div(), cost, lang);
+		sb.append(changes);
+
+		String first = up
+				? t(lang, "\"[Category tăng mạnh nhất]\" / \"[Vật tư tăng mạnh nhất]\"", "\"rising most\" categories / items")
+				: t(lang, "\"[Category giảm mạnh nhất]\" / \"[Vật tư giảm mạnh nhất]\"", "\"falling most\" categories / items");
+		String second = up
+				? t(lang, "\"giảm mạnh nhất\"", "\"falling most\"")
+				: t(lang, "\"tăng mạnh nhất\"", "\"rising most\"");
+
+		sb.append(t(lang, "Chỉ thị: câu hỏi về nguyên nhân CHÊNH SO VỚI CÙNG KỲ, không phải nguyên nhân dự báo vượt. Thứ tự: "
+						+ "(1) câu đầu nêu chênh Actual cùng kỳ ở trên (số, dấu, tăng / giảm); ",
+				"Instruction: the question is about the cause of the CHANGE VS THE SAME PERIOD, not of the forecast excess. Order: "
+						+ "(1) first sentence: the same-period Actual change above (number, sign, direction); "));
+
+		if ("OT".equals(cost)) {
+			sb.append(t(lang, "(2) OT không có vật tư / Category / số người / giờ làm: nói rõ chưa có dữ liệu để biết nguyên nhân, "
+							+ "chỉ nêu các ngày chi lớn; ",
+					"(2) OT has no items / categories / headcount / hours: say the data cannot show the cause, only list large days; "));
+		} else if (up || down) {
+			sb.append(t(lang, "(2) 2–3 mục CÙNG CHIỀU, lấy từ ", "(2) 2–3 entries in the SAME direction, from ")).append(first)
+					.append(changes.isEmpty() ? t(lang, " của explain_variance", " in explain_variance")
+							: t(lang, " ở trên", " above"))
+					.append(t(lang, ", kèm chênh K$ có dấu; (3) rồi 1–2 mục ngược chiều (",
+							", with signed K$ change; (3) then 1–2 offsetting entries ("))
+					.append(second)
+					.append(t(lang, "), nói rõ là phần bù lại. Category / vật tư chỉ gồm chi phí trực tiếp nên cộng lại không bằng chênh "
+									+ "Actual; không tự cộng; ",
+							"), stated as offsetting. Categories / items cover direct cost only, so they do not add up to the Actual "
+									+ "change; do not sum them; "));
+		} else {
+			sb.append(t(lang, "(2) nói tổng không đổi, nêu mục tăng và mục giảm mạnh nhất bù nhau; ",
+					"(2) say the total is unchanged and name the largest rising and falling entries; "));
+		}
+
+		sb.append(t(lang, "cuối cùng tối đa 1 câu về dự báo tháng này. Người dùng nêu sẵn 1 nguyên nhân (vd lương, sản lượng) mà "
+						+ "không có dữ liệu thì nói rõ không có, không xác nhận cũng không bác bỏ. Đã đủ số so sánh, không cần gọi "
+						+ "compare_previous_month.",
+				"finally at most 1 sentence on this month's forecast. If the user suggests a cause (e.g. wages, output) with no data, "
+						+ "say so; neither confirm nor deny. The comparison numbers are complete; no need to call "
+						+ "compare_previous_month."));
+
+		return sb.toString().trim();
+	}
+
+	// Lỗi đọc chi tiết -> "" (LLM dùng explain_variance như cũ)
+	private String samePeriodChanges(CostMonitoringSnapshot snapshot, CostChartDto chart, String div, String cost, String lang) {
+		try {
+			return explainVariance.samePeriodChanges(snapshot, chart, div, cost, lang);
+		} catch (RuntimeException e) {
+			org.slf4j.LoggerFactory.getLogger(CostMonitoringAnswerGuide.class)
+					.warn("Assistant: same period changes failed error={}", e.getClass().getSimpleName());
+			return "";
+		}
 	}
 
 	private String whyConclusion(Plan plan, Map<String, String> params, String lang) {
@@ -1184,7 +1368,8 @@ public class CostMonitoringAnswerGuide {
 					.append(t(lang, " + Chi vượt FC (Actual − FC) ", " + Spending above FC (Actual − FC) "))
 					.append(CmText.signedK(CmText.subR1(a.act(), a.fc()))).append('\n');
 		} else if (a.excessVsPace() != null) {
-			sb.append(t(lang, "- Chi vượt tiến độ (Actual − FC+Inven × D / N) ", "- Spending ahead of pace (Actual − FC+Inven × D / N) "))
+			sb.append(t(lang, "- Chi vượt tiến độ (Actual − FC+Inven × ngày làm việc đã qua / ngày làm việc cả tháng) ",
+							"- Spending ahead of pace (Actual − FC+Inven × working days elapsed / working days in month) "))
 					.append(CmText.signedK(a.excessVsPace()))
 					.append(positive(a.excessVsPace())
 							? t(lang, " (chi nhiều hơn tiến độ – nguyên nhân chính của dự báo vượt)",
@@ -1295,6 +1480,11 @@ public class CostMonitoringAnswerGuide {
 
 		// 1 khung, tháng đang diễn ra: "đã vượt" đã ghi ngay trong dòng của khung (appendOne)
 		if ((!one || closed) && appendAlreadyOver(sb, frames, closed, lang, false)) {
+			groups++;
+		}
+
+		// 1 khung: đã ghi trong dòng của khung (appendOne)
+		if (!one && appendNearlyUsedUp(sb, frames, lang, false)) {
 			groups++;
 		}
 
@@ -1464,6 +1654,11 @@ public class CostMonitoringAnswerGuide {
 						.append(CmText.signedK(CmText.subR1(f.a().act(), f.a().fluct())));
 			}
 
+			String nearly = CmText.nearlyUsedUp(f.a(), lang);
+			if (nearly != null) {
+				sb.append(t(lang, "; Actual gần hết FC+Inven: ", "; Actual close to FC+Inven: ")).append(nearly);
+			}
+
 			sb.append('\n');
 		}
 	}
@@ -1497,7 +1692,7 @@ public class CostMonitoringAnswerGuide {
 
 		for (Frame f : frames) {
 			sb.append(++i).append(". ").append(f.name()).append(": ")
-					.append(t(lang, "Actual bằng ", "Actual at ")).append(CmText.pct1(f.a().pct()))
+					.append(t(lang, "Actual bằng ", "Actual at ")).append(CmText.pct1(f.a().usedPct()))
 					.append(t(lang, " FC+Inven; ", " of FC+Inven; ")).append(CmText.monthResult(f.a(), lang))
 					.append('\n');
 		}
@@ -1549,6 +1744,29 @@ public class CostMonitoringAnswerGuide {
 		return true;
 	}
 
+	// (c) khung chưa vượt nhưng gần hết FC+Inven (CostMonitoringAssessment.nearlyUsedUp; tháng đã kết thúc: không có).
+	// false = không có (không ghi)
+	static boolean appendNearlyUsedUp(StringBuilder sb, List<Frame> frames, String lang, boolean md) {
+
+		List<Frame> nearly = frames.stream().filter(f -> f.a().nearlyUsedUp()).toList();
+
+		if (nearly.isEmpty()) {
+			return false;
+		}
+
+		title(sb, md
+				? t(lang, "Gần hết FC+Inven (thực tế, chưa vượt)", "FC+Inven nearly used up (not over yet)")
+				: t(lang, "Actual GẦN HẾT FC+Inven (chưa vượt)", "Actual NEARLY at FC+Inven (not over yet)"), nearly.size(), lang, md);
+
+		for (Frame f : nearly) {
+			sb.append("- ").append(f.name()).append(": Actual ").append(CmText.k1(f.a().act()))
+					.append(" / FC+Inven ").append(CmText.k1(f.a().fluct())).append(" – ")
+					.append(CmText.nearlyUsedUp(f.a(), lang)).append('\n');
+		}
+
+		return true;
+	}
+
 	// "; theo tốc độ chi hiện tại thì …" khi 2 cách trái chiều
 	static String disagreeNote(CostMonitoringAssessment a, String lang) {
 		return a.projectionsDisagree() ? "; " + CmText.projectedNote(a, lang) : "";
@@ -1583,6 +1801,12 @@ public class CostMonitoringAnswerGuide {
 			sb.append(t(lang,
 					" Có khung dự báo / đã vượt: KHÔNG được nói \"không có bất thường\" / \"không vượt\"; nêu các khung đó trước.",
 					" Some frames are over / forecast over: do NOT say \"nothing unusual\" / \"not exceeding\"; list them first."));
+		}
+
+		if (frames.stream().anyMatch(f -> f.a().nearlyUsedUp())) {
+			sb.append(t(lang,
+					" Có khung gần hết FC+Inven: PHẢI cảnh báo (đã dùng bao nhiêu %, còn bao nhiêu K$), không chỉ nói \"chưa vượt\".",
+					" Some frame has nearly used up FC+Inven: MUST warn (% used, K$ left), not just \"not over yet\"."));
 		}
 
 		if (ranking) {
@@ -1628,6 +1852,7 @@ public class CostMonitoringAnswerGuide {
 		long forecastOver;
 		long overFcOnly;
 		long already = frames.stream().filter(f -> f.a().alreadyOver()).count();
+		long nearly = frames.stream().filter(f -> f.a().nearlyUsedUp()).count();
 
 		if (currentRate) {
 			forecastOver = frames.stream().filter(f -> positive(f.a().projectedOver())).count();
@@ -1641,7 +1866,7 @@ public class CostMonitoringAnswerGuide {
 							&& positive(f.a().estimateOverFc())).count();
 		}
 
-		if (forecastOver == 0 && overFcOnly == 0 && already == 0) {
+		if (forecastOver == 0 && overFcOnly == 0 && already == 0 && nearly == 0) {
 			return currentRate
 					? t(lang, "Theo tốc độ chi hiện tại, không khung nào dự báo cuối tháng vượt FC+Inven hay FC.",
 					"At the current spending rate, no frame is projected above FC+Inven or FC at month-end.")
@@ -1665,6 +1890,9 @@ public class CostMonitoringAnswerGuide {
 		// Cả câu "cứ chi như vậy": khung đã vượt thực tế vẫn được liệt kê (appendAlreadyOver) -> đếm luôn
 		if (already > 0) {
 			parts.add(t(lang, already + " khung đã vượt FC+Inven thực tế", already + " frame(s) already above FC+Inven"));
+		}
+		if (nearly > 0) {
+			parts.add(t(lang, nearly + " khung đã dùng gần hết FC+Inven", nearly + " frame(s) with FC+Inven nearly used up"));
 		}
 
 		return t(lang, "Có ", "There are ") + String.join(", ", parts) + ":";

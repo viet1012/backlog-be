@@ -5,6 +5,10 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
 // =========================================================
 // ASSISTANT CONFIG (assistant.*)
 //
@@ -12,6 +16,7 @@ import org.springframework.stereotype.Component;
 // assistant.llm.* : LLM nội bộ chạy LM Studio, API OpenAI-compatible, không cần API key.
 // assistant.audit.*: file audit JSONL của /api/assistant/chat (enabled, dir).
 // assistant.template-answers.enabled: câu trả lời template (không gọi LLM) cho intent có kết luận tính sẵn.
+// assistant.claude.*: Claude API cho câu hỏi cần LLM (mặc định tắt; lỗi / hết ngân sách -> LLM nội bộ).
 // =========================================================
 @Getter
 @Setter
@@ -30,6 +35,8 @@ public class AssistantProperties {
 	private TemplateAnswers templateAnswers = new TemplateAnswers();
 
 	private RateLimit rateLimit = new RateLimit();
+
+	private Claude claude = new Claude();
 
 	// assistant.rate-limit.*: giới hạn số request /api/assistant/chat mỗi phút.
 	//   Khóa = mã nhân viên (header X-Employee-Id) nếu có, không thì IP client – nhiều người sau cùng 1 NAT / proxy
@@ -115,5 +122,76 @@ public class AssistantProperties {
 
 		// false -> mọi câu hỏi đi qua LLM (khối KẾT LUẬN vẫn chèn như trước)
 		private boolean enabled = true;
+	}
+
+	// assistant.claude.* – Claude API (core/llm/claude). Dữ liệu màn hình được gửi ra ngoài công ty:
+	// chỉ màn hình trong screenKeys và chỉ người dùng có phiên đăng nhập hợp lệ.
+	@Getter
+	@Setter
+	public static class Claude {
+
+		private boolean enabled = false;
+
+		// screenKey được phép gửi dữ liệu cho Claude; trống = không màn hình nào
+		private List<String> screenKeys = new ArrayList<>();
+
+		// Chỉ đặt qua biến môi trường ANTHROPIC_API_KEY
+		private String apiKey = "";
+
+		private String model = "claude-opus-5-5";
+
+		// low | medium | high | xhigh | max
+		private String effort = "low";
+
+		// Gồm cả token suy luận
+		private int maxTokens = 16000;
+
+		// Timeout mỗi lần gọi (giây)
+		private int timeoutSeconds = 60;
+
+		// Tổng thời gian tối đa dành cho Claude trong 1 câu hỏi (giây); hết -> LLM nội bộ dùng phần còn lại của 170 s
+		private int conversationTimeoutSeconds = 90;
+
+		// Như assistant.llm.prompt-token-warn (WARN + ngân sách kết quả tool). Đặt theo chi phí, không theo context window.
+		private int promptTokenWarn = 40000;
+
+		// USD / ngày theo bảng F2_ProductionControl_AssistantLlmUsage; 0 = không giới hạn
+		private BigDecimal dailyBudgetUsd = new BigDecimal("5");
+
+		// Tham số @WORKSPACE, @APP_CODE của claude.CLAUDE_LOG_START
+		private String workspace = "";
+
+		private String appCode = "";
+
+		private Price price = new Price();
+
+		private AuditDb auditDb = new AuditDb();
+	}
+
+	// assistant.claude.price.* – USD / 1 triệu token
+	@Getter
+	@Setter
+	public static class Price {
+
+		private BigDecimal input = new BigDecimal("4");
+
+		private BigDecimal output = new BigDecimal("20");
+
+		private BigDecimal cacheRead = new BigDecimal("0.20");
+
+		// Ghi cache 5 phút
+		private BigDecimal cacheWrite = new BigDecimal("5");
+	}
+
+	// assistant.claude.audit-db.* – DB chứa claude.CLAUDE_LOG_START / CLAUDE_LOG_END (mật khẩu: CLAUDE_AUDIT_DB_PASSWORD)
+	@Getter
+	@Setter
+	public static class AuditDb {
+
+		private String url = "";
+
+		private String username = "";
+
+		private String password = "";
 	}
 }

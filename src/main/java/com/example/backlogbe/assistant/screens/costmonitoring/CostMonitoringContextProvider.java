@@ -166,6 +166,11 @@ public class CostMonitoringContextProvider {
 					.append(t(lang, "|Kết luận dự báo=", "|Forecast outlook=")).append(CmText.forecastOutlook(a, lang))
 					.append(t(lang, "|Rủi ro=", "|Risk=")).append(CmText.risk(a.risk(), lang));
 
+			String nearly = CmText.nearlyUsedUp(a, lang);
+			if (nearly != null) {
+				sb.append(t(lang, "|Gần hết FC+Inven=", "|FC+Inven nearly used up=")).append(nearly);
+			}
+
 			// 2 kịch bản cuối tháng + ngân sách còn lại mỗi ngày (CmText.scenarioParts)
 			for (String part : CmText.scenarioParts(a, lang)) {
 				sb.append('|').append(part);
@@ -309,6 +314,7 @@ public class CostMonitoringContextProvider {
 	 *   "Dự báo vượt Fluct (chính, theo PL; chưa vượt thực tế): N khung – X (CmText.estimateBrief)"   WILL_EXCEED
 	 *   "Dự báo vượt FC nhưng trong Fluct (chính): M khung – …"     chưa vượt, estimateOver ≤ 0, estimateOverFc > 0
 	 *   "Đã vượt thực tế: K khung – PRESS T&SL (Vượt 137%)"          OVER
+	 *   "Gần hết FC+Inven (chưa vượt): 1 khung – PRESS OT (đã dùng 99.2% FC+Inven, chỉ còn 0.3 K$)"   nearlyUsedUp
 	 *   2 cách dự báo trái chiều -> thêm "; theo tốc độ chi hiện tại thì …" (CmText.projectedNote)
 	 * PHỤ (chỉ cho câu "cứ chi như vậy"):
 	 *   "Theo tốc độ chi hiện tại (phụ…) – dự báo vượt Fluct: L khung – X (CmText.projectedSummary)"  projectedOver > 0
@@ -349,6 +355,7 @@ public class CostMonitoringContextProvider {
 
 		List<String> estimateOverFcOnly = new ArrayList<>();
 		List<String> projectedOverFluct = new ArrayList<>();
+		List<String> nearly = new ArrayList<>();
 
 		for (CostChartDto chart : snapshot.response().charts()) {
 
@@ -375,6 +382,10 @@ public class CostMonitoringContextProvider {
 				projectedOverFluct.add(name + " (" + CmText.projectedSummary(a, lang) + ")");
 			}
 
+			if (a.nearlyUsedUp()) {
+				nearly.add(name + " (" + CmText.nearlyUsedUp(a, lang) + ")");
+			}
+
 			if (CostMonitoringAssessment.RISK_WATCH.equals(a.risk())) {
 				watch.add(name);
 			}
@@ -388,6 +399,8 @@ public class CostMonitoringContextProvider {
 				.append(countedList(estimateOverFcOnly, none, lang)).append('\n');
 		sb.append(t(lang, "Đã vượt thực tế: ", "Already over target: "))
 				.append(countedList(over, none, lang)).append('\n');
+		sb.append(t(lang, "Gần hết FC+Inven (chưa vượt): ", "FC+Inven nearly used up (not over yet): "))
+				.append(countedList(nearly, none, lang)).append('\n');
 		sb.append(t(lang,
 						"Theo tốc độ chi hiện tại (phụ, chỉ cho câu \"cứ chi như vậy\") – dự báo vượt FC+Inven: ",
 						"At current spending rate (secondary, only for \"at this rate\" questions) – projected above FC+Inven: "))

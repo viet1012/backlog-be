@@ -5,7 +5,8 @@ import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 // =========================================================
 // KẾT LUẬN CỦA 1 KHUNG (tính bằng code, model chỉ diễn đạt lại)
 //
-// Pct      = Act / Fluct × 100            Pace = D / N × 100
+// Pct      = Act / Fluct × 100            Pace = ngày làm việc đã qua / ngày làm việc cả tháng × 100 (share bên dưới)
+//   (WD_Office, cùng cách tính "FC+Inven MTD" của màn hình chi tiết – trước 2026-12-16: D / N theo ngày lịch)
 // PaceStatus:
 //   FASTER_THAN_PACE  Pct > Pace + 3
 //   SLOWER_THAN_PACE  Pct < Pace − 3
@@ -14,7 +15,7 @@ import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 //   có Est : Est_MTD ngày cuối tháng của sp_CostMonitoringChart
 //            (= Act cuối + COALESCE(PL, FC) × WD_All còn lại / tổng WD_All tháng; ngày nghỉ nhà máy không cộng)
 //            cơ sở "PL" (PL có giá trị) hoặc "FC" (PL null)
-//   không Est: Act + Fluct / N × (N − D)
+//   không Est: Act + Fluct × (1 − share)
 //   Fluct = Fluct TGT ngày cuối tháng (CostMonitoringSnapshot.fluct)
 // ForecastStatus:
 //   WILL_EXCEED  Forecast > Fluct (ForecastGap = Forecast − Fluct, phần vượt)
@@ -24,7 +25,7 @@ import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 //   WATCH  FASTER_THAN_PACE nhưng WITHIN
 //   OK     còn lại
 // Kịch bản cuối tháng (luôn theo Fluct, so sánh có dấu: dương = vượt, âm = còn dư):
-//   "Nếu từ nay chi đúng target": targetScenario = Act + Fluct / N × (N − D)
+//   "Nếu từ nay chi đúng target": targetScenario = Act + Fluct × (1 − share)
 //       targetScenarioVsFluct = targetScenario − Fluct, targetScenarioVsFc = targetScenario − FC
 //   "Nếu giữ tốc độ hiện tại"   : currentRate = Act / Dk; linearForecast = currentRate × N
 //       Dk = ngày có actual mới nhất của CHÍNH khung (RM thường trễ hơn T&SL 1 ngày); chưa có -> D
@@ -33,9 +34,10 @@ import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 //       (dự báo cuối tháng theo tốc độ chi hiện tại; dùng cho câu hỏi "cứ chi như vậy / cuối tháng")
 //   "Ngân sách còn lại mỗi ngày": remainingPerDay = (Fluct − Act) / (N − D)  (âm = đã hết ngân sách)
 //   "Nhịp target mỗi ngày"      : fluctDailyRate = Fluct / N
+//   Tốc độ chi, ngân sách / ngày và nhịp target / ngày vẫn theo NGÀY LỊCH (so với nhau cùng đơn vị)
 // targetRate = Fluct / N khi Forecast theo Fluct; null khi theo Est (PL / FC).
 // Mode (chế độ phân tích của explain_variance):
-//   IN_PROGRESS  Act ≤ Fluct: dùng ExcessVsPace = Act − Fluct × D / N
+//   IN_PROGRESS  Act ≤ Fluct: dùng ExcessVsPace = Act − Fluct × share
 //                (= phần dự báo vượt khi Forecast tính theo Fluct)
 //   OVER         Act > Fluct: tách Gap thành TargetCut / OverFC
 // Thiếu Act / Fluct -> các status tương ứng là NO_DATA.
@@ -100,6 +102,10 @@ public record CostMonitoringAssessment(
 	// Ngưỡng lệch tiến độ (điểm %)
 	private static final double PACE_TOLERANCE = 3.0;
 
+	// "Gần hết FC+Inven": đã dùng từ mức này (%) trở lên, chưa vượt và đang chi nhanh hơn tiến độ
+	// (người dùng xác nhận 90% ngày 2026-12-16)
+	private static final double NEARLY_USED_UP_PCT = 90.0;
+
 	public static CostMonitoringAssessment of(CostChartDto chart, int d, int n) {
 		return of(chart, d, n, false, d);
 	}
@@ -108,7 +114,10 @@ public record CostMonitoringAssessment(
 
 		int actDay = snapshot.lastActualDay(chart);
 
-		return of(chart, snapshot.d(), snapshot.n(), snapshot.monthClosed(), actDay > 0 ? actDay : snapshot.d());
+		int day = actDay > 0 ? actDay : snapshot.d();
+
+		return of(chart, snapshot.d(), snapshot.n(), snapshot.monthClosed(), day,
+				snapshot.elapsedShare(Math.min(day, snapshot.d())));
 	}
 
 	public static CostMonitoringAssessment of(CostChartDto chart, int d, int n, boolean closed) {
@@ -117,7 +126,13 @@ public record CostMonitoringAssessment(
 
 	// closed = tháng đã kết thúc: chỉ có Kết quả tháng (Act − Fluct), không tiến độ / dự báo / kịch bản / ngân sách
 	// actDay = ngày có actual mới nhất của khung (mẫu số tốc độ chi hiện tại)
+	// Không có lịch làm việc: tiến độ theo ngày lịch
 	public static CostMonitoringAssessment of(CostChartDto chart, int d, int n, boolean closed, int actDay) {
+		return of(chart, d, n, closed, actDay, n > 0 ? (double) (actDay > 0 && actDay < d ? actDay : d) / n : null);
+	}
+
+	// share = phần tháng đã qua (0..1) đến ngày actual của khung
+	private static CostMonitoringAssessment of(CostChartDto chart, int d, int n, boolean closed, int actDay, Double share) {
 
 		Double act = chart.actMtdLatest();
 		Double fluct = CostMonitoringSnapshot.fluct(chart);
@@ -135,14 +150,14 @@ public record CostMonitoringAssessment(
 		// 29.3% Fluct sau 26.7% thời gian → chi chậm hơn tiến độ -3.7 K$"; dự báo thiếu 1 ngày Fluct ≈ 17.6 K$).
 		d = actDay > 0 && actDay < d ? actDay : d;
 
-		Double pace = n > 0 ? (double) d / n * 100 : null;
+		Double pace = share != null ? share * 100 : null;
 
 		String paceStatus = paceStatus(pct, pace);
 
 		// Forecast = Est_MTD ngày cuối tháng của SP khi có (pace COALESCE(PL, FC) phân bổ theo WD_All,
 		//   không tự tính PL / N); so với Fluct TGT ngày cuối tháng (giống điều kiện "vượt" trên FE).
 		//   Cơ sở: PL có giá trị -> "PL", PL null -> "FC".
-		// Không có Est (chưa có Actual, vd OT) -> theo Fluct: Act + Fluct / N × (N − D)
+		// Không có Est (chưa có Actual, vd OT) -> theo Fluct: Act + Fluct × (1 − share)
 		int remaining = Math.max(0, n - d);
 		Double estMonthEnd = chart.estMonthEnd();
 		boolean byEst = estMonthEnd != null;
@@ -153,7 +168,7 @@ public record CostMonitoringAssessment(
 		} else if (byEst) {
 			forecast = estMonthEnd;
 		} else {
-			forecast = fluct != null && n > 0 ? act + fluct / n * remaining : null;
+			forecast = fluct != null && share != null ? act + fluct * (1 - share) : null;
 		}
 
 		// Vượt / không vượt: exceeds() (số gốc, giống FE); phần chênh hiển thị tính từ số đã làm tròn 1 chữ số
@@ -191,7 +206,7 @@ public record CostMonitoringAssessment(
 			mode = MODE_IN_PROGRESS;
 			// Act so với phần Fluct "đáng lẽ đã dùng" đến ngày D; > 0 = chi nhiều hơn tiến độ
 			// (r1(Act) − r1(Theo tiến độ nên chi), giống 2 số hiển thị)
-			excessVsPace = n > 0 ? CmText.subR1(act, fluct * d / n) : null;
+			excessVsPace = CmText.subR1(act, paceTarget(fluct, pace));
 		}
 
 		Double currentRate = act != null && actDay > 0 ? act / actDay : null;
@@ -201,10 +216,11 @@ public record CostMonitoringAssessment(
 		// "Nếu giữ tốc độ hiện tại" = Act / D × N
 		Double linearForecast = currentRate != null && n > 0 ? currentRate * n : null;
 
-		// "Nếu từ nay chi đúng target" = Act + Fluct / N × (N − D)
+		// "Nếu từ nay chi đúng target" = Act + (Fluct − Theo tiến độ nên chi), từ số hiển thị -> vượt Fluct đúng bằng
+		// "Chi vượt tiến độ"; nhịp / ngày theo ngày lịch
 		Double fluctDailyRate = fluct != null && n > 0 ? fluct / n : null;
-		Double targetScenario = act != null && fluctDailyRate != null
-				? act + fluctDailyRate * remaining
+		Double targetScenario = act != null && fluct != null && share != null
+				? CmText.r1(act) + CmText.r1(fluct) - paceTarget(fluct, pace)
 				: null;
 
 		// "Ngân sách còn lại mỗi ngày" = (Fluct − Act) / (N − D), Fluct − Act từ số đã làm tròn; hết ngày thì không tính
@@ -259,6 +275,16 @@ public record CostMonitoringAssessment(
 		return value != null && target != null && value > target;
 	}
 
+	// "Theo tiến độ nên chi" = Fluct × Pace; tháng đã kết thúc / thiếu số -> null
+	public Double paceTarget() {
+		return paceTarget(fluct, pace);
+	}
+
+	// Từ số đã làm tròn 1 chữ số, để phép tính ghi ra đúng với số người đọc thấy (161.7 × 13/27 = 77.9; số gốc ra 77.8)
+	static Double paceTarget(Double value, Double pace) {
+		return value == null || pace == null ? null : CmText.r1(CmText.r1(value) * pace / 100);
+	}
+
 	// Pct so với Pace (± 3 điểm %); thiếu số -> NO_DATA
 	public static String paceStatus(Double pct, Double pace) {
 
@@ -280,7 +306,7 @@ public record CostMonitoringAssessment(
 	// =========================================================
 	// DỰ BÁO CUỐI THÁNG – 2 CÁCH (thống nhất trợ lý / /chart / /suggestions)
 	//
-	// CHÍNH  estimate*  = PL Estimate (estMonthEnd của SP); không có PL thì Act + Fluct / N × (N − D)
+	// CHÍNH  estimate*  = PL Estimate (estMonthEnd của SP); không có PL thì theo FC, không có Est thì theo nhịp Fluct
 	//                     (= forecast, cùng cách /suggestions đếm "N khung dự báo vượt"); status chính = forecastStatus
 	// PHỤ    projected* = tốc độ chi hiện tại (Act / ngày có actual × N); chỉ dùng cho câu "cứ chi như vậy…",
 	//                     luôn ghi "theo tốc độ chi hiện tại"
@@ -337,7 +363,7 @@ public record CostMonitoringAssessment(
 	//   NO_DATA     thiếu Actual / Fluct
 	//   OVER        Actual > Fluct (đã vượt thực tế)
 	//   WITHIN      tháng đã kết thúc và không vượt
-	//   WILL_EXCEED dự báo chính (Estimate theo PL / FC; không có -> Act + Fluct / N × (N − D)) > Fluct (exceeds, số gốc)
+	//   WILL_EXCEED dự báo chính (Estimate theo PL / FC; không có -> Act + Fluct × (1 − share)) > Fluct (exceeds, số gốc)
 	//   WITHIN      còn lại
 	// PL trống KHÔNG làm dự báo null: forecast luôn có fallback theo Fluct khi có Actual và Fluct.
 	public String mainStatus() {
@@ -375,7 +401,24 @@ public record CostMonitoringAssessment(
 		return (Math.round(e * 10) > 0) != (Math.round(p * 10) > 0);
 	}
 
-	private static Double pctOf(Double value, Double base) {
+	// % FC+Inven đã dùng để HIỂN THỊ (1 chữ số): từ Actual và Fluct đã làm tròn như trên màn hình, để 43.6 / 77.0 = 56.6%
+	// (pct() trên số gốc ra 56.5%). Vượt / không vượt, tiến độ và badge vẫn dùng pct() (số gốc, giống FE).
+	public Double usedPct() {
+		return pctOf(act, fluct);
+	}
+
+	// Chưa vượt nhưng gần hết FC+Inven (≥ NEARLY_USED_UP_PCT) và chi nhanh hơn tiến độ (cuối tháng dùng 95% là bình thường
+	// nên không cảnh báo). Test 2026-12-16: PRESS OT 37.2 / 37.5 K$ mà câu trả lời chỉ nói "chưa khung nào vượt".
+	public boolean nearlyUsedUp() {
+
+		Double used = CmText.r1(usedPct());
+
+		return !closed && !alreadyOver() && used != null && used >= NEARLY_USED_UP_PCT
+				&& FASTER_THAN_PACE.equals(paceStatus);
+	}
+
+	// value / base × 100 từ số đã làm tròn 1 chữ số; thiếu / base ≤ 0 -> null
+	static Double pctOf(Double value, Double base) {
 
 		Double v = CmText.r1(value);
 		Double b = CmText.r1(base);

@@ -55,6 +55,13 @@
             <version>5.2.5</version>
         </dependency>
 
+        <!-- Claude API (assistant.claude.*) -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.22.0</version>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

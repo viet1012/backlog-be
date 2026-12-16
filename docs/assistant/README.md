@@ -40,6 +40,8 @@ Quy ước ngắn cho AI coding agent: [CLAUDE.md](../../CLAUDE.md).
   không gọi LLM, không giữ suất `LlmConcurrencyLimiter`; audit `answerSource = "template"`, `llmCallCount = 0`.
   Lý do: gpt-oss-20b (low) vẫn trả lời "không có bất thường" dù khối KẾT LUẬN ghi 4 khung dự báo vượt.
   Các câu hỏi khác (nguyên nhân, khái niệm, vật tư, theo ngày…) giữ luồng LLM.
+- **Claude API (tùy chọn, mặc định tắt)**: khi bật, câu hỏi cần LLM được gửi cho Claude thay LM Studio; không gọi được thì
+  tự về LM Studio. Xem [mục 2 – Claude API](#claude-api).
 
 ```mermaid
 flowchart TD
@@ -52,7 +54,11 @@ flowchart TD
     CTX --> M[Context rút gọn tháng được hỏi]
     M --> PF[PrefetchRule<br/>chạy tool trước]
     PF --> P[PromptBuilder<br/>CORE_RULES + rules.md + common.md + knowledge.md + context + kết luận]
-    P --> L[OpenAiCompatibleClient → LM Studio]
+    P --> CL{ClaudeProvider.open?}
+    CL -->|được phép| CC[ClaudeConversation → Claude API<br/>audit START / END, F2_ProductionControl_AssistantLlmUsage]
+    CC -->|lỗi / bị từ chối| L
+    CC -->|content| PP
+    CL -->|không| L[OpenAiCompatibleClient → LM Studio]
     L -->|tool_calls, tối đa 3 vòng| T[AssistantTool của màn hình<br/>ToolMonthScope]
     T --> L
     L -->|content| PP[AnswerPostProcessor<br/>codes.json, dấu thập phân]
@@ -105,6 +111,73 @@ flowchart TD
   `promptTokens` → chỉ giới hạn theo `maxResultLength` như cũ.
 - HTTP client ép HTTP/1.1, không streaming; chỉ lấy `message.content`, bỏ phần reasoning / `<think>`.
 
+<a id="claude-api"></a>
+
+### Claude API
+
+Code: `core/llm/claude/` (SDK chính thức `com.anthropic:anthropic-java`). **Mặc định tắt** (`assistant.claude.enabled=false`).
+
+**Khi nào gọi Claude** (`ClaudeProvider.open`, phải đủ mọi điều kiện, thiếu một thì dùng LM Studio như cũ):
+
+1. `enabled=true` và đủ cấu hình. Thiếu key nào thì log ERROR lúc khởi động (chỉ ghi tên key).
+2. `screenKey` có trong `assistant.claude.screen-keys`: dữ liệu màn hình đó được phép gửi ra ngoài công ty.
+   Hiện chỉ có `cost-monitoring`. Thêm màn hình khác phải được chủ dữ liệu đồng ý trước.
+3. Người dùng có token đăng nhập hợp lệ. Mã từ header `X-Employee-Id` (khi `auth.enforce=false`) không được chấp nhận vì giả được,
+   audit sẽ ghi sai người. Eval ghi `SYSTEM:eval`.
+4. Chi phí hôm nay chưa tới `daily-budget-usd`. Không đọc được bảng chi phí thì coi như hết ngân sách.
+5. Claude không lỗi liên tiếp (mạch riêng, cùng ngưỡng `assistant.llm.circuit-*`).
+
+Câu trả lời template vẫn không gọi LLM nào, không tốn token.
+
+**Một lần gọi** (`ClaudeConversation.chat`), theo `07_Audit_Log_Guide`:
+
+| Bước | Làm gì | Nếu lỗi |
+|---|---|---|
+| START | `EXEC claude.CLAUDE_LOG_START`: ghi toàn bộ text gửi đi (tool, system, hội thoại, kết quả tool) | **Không gọi Claude**, về LM Studio |
+| Gọi API | `POST /v1/messages`, không tự thử lại (`maxRetries=0`) | END với `ERROR`, về LM Studio |
+| END | `EXEC claude.CLAUDE_LOG_END` đúng 1 lần: câu trả lời, `usage.input_tokens`, `usage.output_tokens` | Log WARN kèm `logId`, vẫn trả lời người dùng (dòng audit còn `SENT`) |
+| Chi phí | Thêm 1 dòng `[KVH].dbo.F2_ProductionControl_AssistantLlmUsage` | Log WARN; chi phí vẫn cộng vào ngân sách trong bộ nhớ |
+
+- Một câu hỏi có gọi tool gồm nhiều lần gọi API, nên có nhiều dòng audit và nhiều dòng chi phí.
+- Khi về LM Studio, câu hỏi chạy lại từ prompt gốc. Claude được tối đa 90 giây, phần còn lại của 170 giây dành cho LM Studio.
+- `claude.audit_log` chỉ làm bằng chứng audit: không dùng để debug, làm báo cáo, theo dõi nhân viên. Xem chi phí thì dùng
+  `F2_ProductionControl_AssistantLlmUsage` (`sql/08_assistant_llm_usage.sql`, có sẵn câu truy vấn theo ngày / theo loại câu hỏi); bảng này không có
+  câu hỏi, câu trả lời, mã nhân viên.
+- `InputTokens` **không gồm** token đọc / ghi cache (2 cột riêng). `CostUsd` là ước tính theo `assistant.claude.price.*`;
+  lần gọi timeout ghi `NULL` nhưng Anthropic có thể vẫn tính tiền. Số chính thức xem trên Claude Console.
+- Claude từ chối trả lời (`stop_reason=refusal`): audit ghi `ERROR`, về LM Studio. Không bật fallback sang model Claude khác
+  phía server, vì cột `Model` của audit ghi từ START sẽ sai.
+
+| Key | Ý nghĩa |
+|---|---|
+| `assistant.claude.enabled` | Bật / tắt (mặc định `false`). Bật trên server bằng biến môi trường `ASSISTANT_CLAUDE_ENABLED=true` |
+| `assistant.claude.api-key` | Lấy từ biến môi trường `ANTHROPIC_API_KEY`. Không ghi vào file |
+| `assistant.claude.screen-keys` | Màn hình được phép gửi dữ liệu, cách nhau dấu phẩy |
+| `assistant.claude.model` | Mặc định `claude-opus-5-5`. Đổi model thì đổi cả `price.*` |
+| `assistant.claude.effort` | `low` (mặc định) / `medium` / `high` / `xhigh` / `max`: cao hơn thì suy luận kỹ hơn, chậm và tốn hơn |
+| `assistant.claude.max-tokens` | Mặc định 16000, gồm cả token suy luận |
+| `assistant.claude.timeout-seconds` | Timeout mỗi lần gọi (mặc định 60) |
+| `assistant.claude.conversation-timeout-seconds` | Tổng thời gian Claude cho 1 câu hỏi (mặc định 90) |
+| `assistant.claude.prompt-token-warn` | Như `assistant.llm.prompt-token-warn`, riêng cho Claude (mặc định 40000) |
+| `assistant.claude.daily-budget-usd` | USD / ngày, tổng cả app (mặc định 5, người dùng xác nhận 2026-12-16); `0` = không giới hạn |
+| `assistant.claude.price.input` / `output` / `cache-read` / `cache-write` | USD / 1 triệu token |
+| `assistant.claude.workspace`, `assistant.claude.app-code` | `SPC-KVH`, `backlog-be-assistant` (tên app tự đặt, ghi vào cột `AppCode`) |
+| `assistant.claude.audit-db.url` / `username` | DB chứa 2 procedure. Cổng 1433 và `trustServerCertificate=true`: cần xác nhận với IT Infra |
+| `assistant.claude.audit-db.password` | Lấy từ biến môi trường `CLAUDE_AUDIT_DB_PASSWORD`. Không ghi vào file |
+
+**Bật lần đầu:**
+
+1. Bảng + 2 procedure trong `IT_PRD`: IT Infra đã tạo (2026-12-16). Cần mật khẩu `it_app_rw` từ IT Infra.
+2. Chạy `sql/08_assistant_llm_usage.sql`; tài khoản DB chính của BE có quyền SELECT, INSERT trên bảng.
+3. Server / container ra được `https://api.anthropic.com` và **JVM tin chứng chỉ** của đường ra đó. Mạng công ty có thể kiểm tra TLS
+   bằng chứng chỉ riêng (trên máy dev đã gặp `PKIX path building failed` khi tải thư viện): Windows chạy JVM với
+   `-Djavax.net.ssl.trustStoreType=Windows-ROOT`; container Linux thì import CA công ty vào truststore của JRE. Không tắt xác thực TLS.
+4. Máy dev: điền `assistant.claude.enabled`, `api-key`, `audit-db.password` vào `config/application.properties` ở thư mục gốc repo
+   (Spring Boot tự đọc khi chạy từ thư mục này; git bỏ qua, không nằm trong file jar).
+   Server: đặt 3 biến môi trường `ANTHROPIC_API_KEY`, `CLAUDE_AUDIT_DB_PASSWORD`, `ASSISTANT_CLAUDE_ENABLED=true`. Với Docker dùng
+   `--env-file` trỏ tới file chỉ quản trị đọc được, không viết key vào file `.bat`.
+5. Profile `dev`: chạy eval khi tắt và khi bật Claude, so kết quả rồi mới mở cho người dùng. Eval có Claude tốn tiền thật.
+
 ## 3. Cấu trúc thư mục
 
 ```
@@ -112,7 +185,8 @@ src/main/java/com/example/backlogbe/assistant/
 ├── core/
 │   ├── api/          AssistantController, AssistantExceptionHandler, AssistantRateLimiter, dto/
 │   ├── chat/         ChatOrchestrator (luồng chính)
-│   ├── llm/          LlmClient, OpenAiCompatibleClient, LlmConcurrencyLimiter, các Llm*Exception
+│   ├── llm/          LlmClient, OpenAiCompatibleClient, LlmConcurrencyLimiter, LlmCircuitBreaker, các Llm*Exception
+│   │   └── claude/   ClaudeProvider (điều kiện gọi), ClaudeConversation (1 câu hỏi), ClaudeAuditLog, ClaudeUsageRepository
 │   ├── prompt/       PromptBuilder
 │   ├── tool/         AssistantTool (interface tool)
 │   ├── prefetch/     PrefetchRule (interface)
@@ -247,12 +321,19 @@ D = ngày dữ liệu hiện tại, N = số ngày trong tháng.
 - **Actual OT**: Guide = PG + MG; số âm tính 0 (giống Excel `IF(K>0,K,0)`); Actual chỉ tới ngày cuối có dòng trong `CostOtDaily`
   (≤ hôm qua) – ngày chưa nạp không tính là 0, nên OT có thể dừng sớm hơn T&SL (trợ lý ghi "OT đến ngày X").
   PL trống mà có Estimate → ghi chú "(theo FC)".
-- **Badge** = Actual / Fluct × 100 ("OK x%" / "Vượt x%"). **Tiến độ chuẩn** = D / N × 100.
+- **Badge** = Actual / Fluct × 100 ("OK x%" / "Vượt x%"). **Tiến độ chuẩn** = ngày làm việc đã qua / ngày làm việc cả tháng × 100
+  (`CostMonitoringSnapshot.elapsedShare`, `WD_Office`, cùng cách tính "FC+Inven MTD" của `/detail`; không đọc được lịch → theo ngày lịch).
+  "Theo tiến độ nên chi" = Fluct mới nhất × tiến độ chuẩn; khung có Actual trễ hơn ngày D có thể lệch nhẹ với màn hình (màn hình lấy Fluct của
+  chính ngày đó). Tốc độ chi, ngân sách / ngày, nhịp target / ngày vẫn theo ngày lịch.
+- **% đã dùng hiển thị 1 chữ số** (`usedPct()`) tính từ Actual và Fluct đã làm tròn (43.6 / 77.0 = 56.6%); badge, tiến độ, quy tắc
+  vượt vẫn theo số gốc (`pct()`).
+- **Gần hết FC+Inven** (`nearlyUsedUp()`): chưa vượt, đã dùng ≥ 90% và đang chi nhanh hơn tiến độ. Ngưỡng 90% (người dùng xác nhận 2026-12-16) ở
+  `CostMonitoringAssessment.NEARLY_USED_UP_PCT`.
 - **Dự báo cuối tháng**: có Estimate → Estimate ngày cuối tháng (cơ sở "theo PL" hoặc "theo FC");
-  không có Estimate → Actual + Fluct / N × (N − D). Dự báo > Fluct ngày cuối tháng → "Dự báo vượt Fluct".
+  không có Estimate → Actual + Fluct × phần ngày làm việc còn lại. Dự báo > Fluct ngày cuối tháng → "Dự báo vượt Fluct".
 - **Rủi ro**: HIGH khi đã vượt hoặc dự báo vượt; WATCH khi chi nhanh hơn tiến độ (> 3 điểm %) nhưng dự báo trong Fluct; còn lại OK.
 - **Kịch bản cuối tháng**:
-  "Nếu từ nay chi đúng target" = Actual + Fluct / N × (N − D);
+  "Nếu từ nay chi đúng target" = Actual + Fluct × phần ngày làm việc còn lại;
   "Nếu giữ tốc độ hiện tại" = **projectedEom** (dự báo cuối tháng theo tốc độ chi hiện tại) = Actual / Dk × N,
   Dk = ngày có actual mới nhất của chính khung (RM thường trễ T&SL 1 ngày); **projectedOver** = projectedEom − Fluct
   (thêm projectedEom − FC). Câu hỏi "cứ chi như vậy / dự báo / cuối tháng" trả lời theo số này (rules.md);
@@ -327,7 +408,8 @@ ghi nhóm CÓ khung, mọi nhóm rỗng → 1 dòng khẳng định):
 - So sánh (`compare`, luôn qua LLM): khối "[KẾT LUẬN – so sánh …]" cho đúng các khung được hỏi, mỗi khung 1 dòng: % đã
   dùng (Actual / Fluct), tiến độ (+ so với tiến độ K$), dự báo chính so với Fluct và FC (K$ và %), rủi ro; dòng
   "Khung tốt hơn theo dự báo chính = …" (% Fluct dự báo thấp hơn là tốt hơn; chênh < 1 điểm % → "tương đương"; tháng đã
-  kết thúc theo Actual / Fluct). Chỉ thị: chỉ nói về các khung trên. Hỏi vật tư / máy… → vẫn cho gọi tool.
+  kết thúc theo Actual / Fluct). Chỉ thị: chỉ nói về các khung trên. Hỏi vật tư / máy… → chỉ thị riêng: gọi `get_top_items` từng
+  khung rồi so danh sách top, không có dòng "Khung tốt hơn" ("So sánh vật tư X với Y" có template `item_compare`, không qua LLM).
 - "… nhất" / "xếp hạng" (`ranking`): xếp hạng theo % Fluct dự báo chính + "Dự báo vượt Fluct nhiều nhất theo K$"
   + khung đã vượt (tháng đã kết thúc: Actual / Fluct). Câu hỏi nêu vật tư / máy / cost center / Category: vẫn cho gọi tool.
 - Dự báo 1 khung (`forecast_one`, `forecast_one_current_rate`): 1 dòng mỗi khung được hỏi theo cách tương ứng; cấm gọi thêm tool;
@@ -337,8 +419,16 @@ ghi nhóm CÓ khung, mọi nhóm rỗng → 1 dòng khẳng định):
 - "Vì sao / tại sao / nguyên nhân" về 1 khung (`why`, từ nhánh phân tích 1 khung / drawer): khối "[KẾT LUẬN – nguyên nhân …]"
   gồm chế độ, Chi vượt tiến độ (hoặc Phần vượt Fluct = Target bị hạ + Chi vượt FC), Fluct so với FC đúng chiều (Ratio dương
   = target được nâng, giảm khả năng vượt, không phải nguyên nhân); vẫn cho gọi tool.
+- `why` + "tháng trước / cùng kỳ": khối "[KẾT LUẬN – so với cùng kỳ tháng trước …]" (`samePeriodConclusion`): chênh Actual cùng kỳ,
+  FC, FC+Inven tính sẵn; chỉ thị nêu Category / vật tư cùng chiều với mức chênh trước, mục bù lại sau, dự báo tối đa 1 câu.
+  Audit: `intentMatch` có `conclusion=same_period`.
 - Cuối khối: dòng chỉ thị (dựa ĐÚNG KẾT LUẬN, "hôm nay" = tháng đến ngày có actual mới nhất, % ghi "(+25.3%)" / "bằng
   125.3% Fluct", câu tổng quan trả lời ngắn mỗi khung 1 dòng); có khung dự báo / đã vượt thì cấm "không có bất thường".
+- "Vì sao X ngày N chi cao / thấp" (`asksWhyDay`: đúng 1 ngày, không hỏi vượt / dự báo / target, không phải "tính đến / từ ngày"):
+  template `why_day`, trả lời cho đúng ngày đó; "ngày N/M" của tháng khác lấy số tháng M. Không xác định được ngày → LLM, không kèm kết luận cả tháng.
+- So 2 ngày của 1 khung (`comparedDays`: đúng 2 ngày + từ so sánh; có hoặc không có "vì sao"): template `day_compare` – chênh tổng ngày, tách
+  chi phí trực tiếp / phân bổ + điều chỉnh (số 1 chữ số, cộng đúng bằng mức chênh), 3 vật tư chênh nhiều nhất mỗi chiều.
+  Khoảng ngày ("10-14/12"), 3 ngày trở lên, hỏi Category / máy / cost center → LLM.
 - "Vì sao …" xác định được đúng 1 khung luôn là `why`, kể cả câu có từ dự báo ("Vì sao PRESS T&SL dự báo vượt?").
 - `frame` / không khớp intent: không khối KẾT LUẬN, chỉ ghi `intentMatch` vào audit.
 
@@ -768,6 +858,9 @@ Kết quả tool chỉ log DEBUG ở profile `dev`.
 | `Assistant tool: rid=… name=… round=… outcome=… durationMs=…` | Tool nào được gọi, ở vòng nào (`round=0` = pre-fetch), thành công hay lỗi |
 | `Assistant chat: rid=… screenKey=… ok=… llmCalls=… extraMonths=… promptTokens=… durationMs=…` | Tổng kết một câu hỏi |
 | `cost-monitoring detail: rid=… step=snapshot\|loadRatios\|countRows\|findTotal\|findLines\|total durationMs=…` | `/detail`: snapshot (SP `sp_CostMonitoringChart`), Ratio, các truy vấn transactions, tổng service. `countRows` / `findTotal` / `findLines` cũng log ở `/detail/transactions` (`rid=-`) |
+| `Claude failed, fallback to local LLM` | Claude không trả lời được, câu hỏi đã chạy lại bằng LM Studio; dòng WARN / ERROR ngay trước cho biết lý do |
+| `Claude audit: START failed` / `END failed` | Không ghi được `claude.audit_log` (`code` = mã lỗi SQL: 50003 LogId sai / đã END, 50004 workspace sai) |
+| `Claude: daily budget reached` | Hết ngân sách ngày, dùng LM Studio đến hết ngày |
 | `tool round limit reached` / `total time limit reached` | Chạm giới hạn 3 vòng tool / 170 giây |
 | `replaced internal codes in answer` | Mã nội bộ lọt ra, cần sửa `knowledge.md` / `rules.md` |
 
@@ -799,9 +892,9 @@ File riêng để tra lại từng câu hỏi (logger `assistant.audit`, cấu h
 | `totalMs` | Tổng thời gian trong `ChatOrchestrator` |
 | `contextMs`, `askedMonthsMs`, `prefetchMs` | Dựng context, context tháng được hỏi (null nếu không có), tổng pre-fetch |
 | `prefetchTools` | `[{ name, ms, outcome, output }]` – tool pre-fetch; `output` = kết quả gửi model (hoặc `error=…`), cắt 2000 ký tự |
-| `llmCallCount`, `llmCalls` | Số lần gọi LLM; `[{ ms, promptTokens, completionTokens, finishReason }]` (lần gọi lỗi: `finishReason = "error"`) |
+| `llmCallCount`, `llmCalls` | Số lần gọi LLM; `[{ model, ms, promptTokens, completionTokens, finishReason }]` (lần gọi lỗi: `finishReason = "error"`). Claude: `promptTokens` gồm cả token cache |
 | `toolCalls` | `[{ name, round, ms, outcome }]` – tool model gọi (`round` ≥ 1); `outcome`: `ok`, `invalid_argument`, `unknown`, `error <Exception>` |
-| `model`, `reasoningEffort` | `assistant.llm.model`; `assistant.llm.reasoning-effort` nếu có, không thì mức `Reasoning:` của prompt (luôn `low`) |
+| `model`, `reasoningEffort` | LLM cho ra câu trả lời. Claude: `assistant.claude.model` / `effort`. LM Studio: `assistant.llm.model`; `assistant.llm.reasoning-effort` nếu có, không thì mức `Reasoning:` của prompt (luôn `low`) |
 | `answerIntent`, `forcedConclusion`, `toolChoice` | `AnswerGuide` của màn hình: loại câu hỏi (vd `overview`, `ranking`, `forecast_all`, `forecast_one`, `…_current_rate`, `why`; `null` = không có), có chèn khối kết luận không, `tool_choice` gửi LLM (`auto` / `none` / `none+retry_without_tools`; câu trả lời template: `null`) |
 | `answerSource` | `"llm"` / `"template"` (câu trả lời do code render, `llmCallCount = 0`, không có `conclusion` / `promptChars`); `null` = lỗi trước khi chọn |
 | `intentMatch` | Chuỗi debug cách màn hình phân loại câu hỏi (`AnswerGuide.intentMatch`): intent chính, từ khóa đã khớp theo từng intent, từ khóa không chắc chắn, tín hiệu bị bỏ, có dùng template không. `null` = màn hình không phân loại (vd câu khái niệm) |
@@ -815,6 +908,7 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
+| Claude luôn lỗi `AnthropicIoException` | Server không ra được `api.anthropic.com`, hoặc JVM không tin chứng chỉ của proxy công ty | Mở mạng / import CA công ty, xem [mục 2 – Claude API](#claude-api) |
 | Gọi LLM treo đến timeout | JDK HttpClient thử nâng cấp HTTP/2 (h2c), LM Studio xử lý sai | Client đã ép HTTP/1.1; nếu đổi client phải giữ HTTP/1.1 |
 | 503 `LLM_TRUNCATED` / content rỗng | Model dùng hết `max-tokens` cho reasoning | Giữ `Reasoning: low` cho câu đơn giản; tăng `assistant.llm.max-tokens`; rút gọn context |
 | Trả lời tiếng Anh khi `lang = vi` | Model nhỏ bị kéo theo ngôn ngữ của context / tool | Đã có câu chỉ định ngôn ngữ ở đầu, cuối system prompt và cuối câu hỏi; thêm ví dụ tiếng Việt trong `knowledge.md` |
@@ -827,6 +921,8 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
   máy / cost center, nên câu hỏi vật tư, "vì sao" theo khoảng nhiều tháng, so cùng kỳ theo vật tư chỉ tính T&SL, RM.
 - **Chưa có doanh số / tồn kho chi tiết**: chỉ có Ratio; không giải thích được Ratio đổi do doanh số hay tồn kho.
 - **Chưa bắt buộc đăng nhập**: `auth.enforce=false` nên `/api/assistant/*` vẫn gọi được khi không có token; rate limit theo IP (trong bộ nhớ, mỗi instance tính riêng).
+- **Claude API**: đã build và chạy thử trên máy dev (2026-12-16, hỏi tay vài câu); chưa chạy eval, chưa deploy server. Suất đồng thời
+  (`assistant.llm.max-concurrent`) dùng chung cho cả Claude và LM Studio.
 - **Model 20B yếu suy luận nhiều bước**: vì vậy kết luận được tính sẵn bằng code; câu hỏi cần kết hợp nhiều tool / nhiều tháng dễ sai hơn.
 - `get_top_items` / câu trả lời tra cứu chỉ tính cost center trực tiếp, chưa gồm chi phí chung phân bổ.
 - `compare` vẫn qua LLM dù khối KẾT LUẬN đã tính sẵn đủ: audit 2026-11-10 model không chép "Khung tốt hơn = tương đương"
@@ -930,3 +1026,12 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 | 2026-11-19 | Bảng giao dịch drawer: tìm / lọc dropdown / sắp xếp chuyển sang server-side (FE trước phải tải đủ ~51 trang × 200 dòng rồi xử lý ở trình duyệt). `/detail/transactions` thêm `q`, `sort`, `date` / `category` / `costCenter` / `machine` (lặp lại được, `""` = ô trống) → `CostTransactionFilter`; có bộ lọc thì 1 truy vấn `findFilteredPage` (trang + `COUNT/SUM OVER ()`), không thì giữ đường cũ (cache `countRows` / `findTotal`). Thêm `/detail/transactions/facets` (giá trị + số dòng cho dropdown, bỏ bộ lọc của chính cột). Export nhận cùng bộ lọc / thứ tự. `/detail` không đổi. Tìm không dấu dùng `COLLATE Latin1_General_CI_AI` trên chuỗi ghép (cần xác nhận không lỗi xung đột collation trên DB thật). |
 | 2026-11-23 | Xác thực / phân quyền chung `F2_ProductionControl_*` (toàn BE, không chỉ trợ lý): login trả `token` (32 byte, DB chỉ lưu SHA-256 trong `F2_ProductionControl_Session`, hết hạn trượt 12h, tối đa 7 ngày) + `expiresAt`; `roles` lấy từ `vw_F2_ProductionControl_EmpPerm` (bỏ `determineRoles` / `findAccountRoles`). Thêm `/auth/logout`, `/auth/me`; login sai 5 lần / 5 phút / (MSNV + IP) → 429; `auth.register.enabled` (mặc định false). `ProductionControlAuthFilter` (Bearer → `CurrentUser`) + `@RequirePerm` (`RequirePermInterceptor`, cache quyền 60s). `auth.enforce` (mặc định false: chỉ log WARN "would-deny", tạm nhận `X-Employee-Id`). Trợ lý: `/api/assistant/*` chỉ cần đăng nhập, `userId` audit log + khóa rate limit lấy từ phiên; `/api/admin/assistant-logs` = `ASSISTANT_LOG` V (export X), bỏ `AssistantLogAdminGuard`. Cost Monitoring: bỏ `cost-monitoring.ot.import-roles`, import = `COST_MONITORING` X. CORS global `app.cors.allowed-origins` (bỏ `@CrossOrigin("*")`). |
 | 2026-12-09 | Mốc Actual RM: trước cố định hôm kia (09/12 chỉ hiện đến 07/12 dù đã có số 08/12). `sp_CostMonitoringChart`: bỏ `@AsOfRM`, `#OtCut` → `#DataCut` (OT theo từng Div như cũ; RM = ngày cuối có dòng RM ≤ hôm qua, chung 3 Div). Java: `CostMonitoringSnapshotLoader.actualCutoff(cost)` (RM = ngày cuối có Act RM của tháng hiện tại, lỗi / chưa có → hôm qua) thay `today − 2` ở `TopItemsTool`, `CostMonitoringItemAnswers.period` / `spanPeriod`, `CostMonitoringLookupAnswers.itemsTo`, `CostMonitoringRangeAnswers.to`. `knowledge.md` / `rules.md` bỏ "RM đến hôm kia". Cần chạy lại `sql/04_sp_cost_monitoring_chart.sql` trên DB. |
+| 2026-12-16 | Thêm Claude API cho câu hỏi cần LLM (`core/llm/claude/`, SDK `anthropic-java` 3.22.0), **mặc định tắt**. Chỉ màn hình trong `assistant.claude.screen-keys` và người dùng có token. Mỗi lần gọi có START / END vào `claude.audit_log`, token + chi phí vào `F2_ProductionControl_AssistantLlmUsage` (`sql/08_assistant_llm_usage.sql`), chặn theo ngân sách ngày; mọi lỗi về LM Studio. `ChatOrchestrator` chọn LLM theo `Route` (client, mạch ngắt, ngưỡng prompt riêng). Audit JSONL: `llmCalls[].model`. |
+| 2026-12-16 | Cost Monitoring – sửa sau khi chấm câu trả lời của Claude: (1) `explain_variance` đổi nhãn "Tỷ trọng 3 vật tư trong ngày" → "… trong chi phí trực tiếp của ngày" (trước bị hiểu là % tổng chi ngày gồm phân bổ). (2) Cảnh báo "Gần hết FC+Inven" (`nearlyUsedUp`, ≥ 90%, chưa vượt, chi nhanh hơn tiến độ) trong context, khối KẾT LUẬN, câu mở đầu và các template (tổng quan, dự báo, xếp hạng, đã vượt, bất thường hôm nay, tóm tắt, điểm cần chú ý, khung đỏ). (3) "So sánh vật tư X với Y": template `item_compare` trước bị từ "so sánh" (`EXCLUDED`) chặn nên luôn qua LLM; nay chạy đúng; câu so sánh Category / máy qua LLM có chỉ thị riêng. (4) "So với tháng trước, nguyên nhân": khối KẾT LUẬN riêng `samePeriodConclusion`. (5) % đã dùng hiển thị tính từ số đã làm tròn (`usedPct`), gồm cả KPI `/detail` và `get_daily_series`. Sửa `knowledge.md` mục 5: thiếu PL thì Estimate / dự báo theo FC. Đã biên dịch, chưa chạy eval. |
+| 2026-12-16 | Cost Monitoring: "mua gì nhiều nhất" (không có chữ "vật tư") bị trả xếp hạng khung. `CostMonitoringItemAnswers.asksWhatThing` nhận "mua / xuất / dùng / chi / tốn / tiêu / xài … gì (món nào, cái nào) … nhất": mua / xuất / dùng nhiều nhất → `item_most_issued`; chi / tốn / mắc nhất → `top_item`; các câu này không còn là intent `ranking`. Thêm 3 case eval (chưa chạy). |
+| 2026-12-16 | `item_most_issued`: câu có "mua … nhiều nhất" xếp theo **thành tiền** (người dùng xác nhận; `byAmount`, audit `sort=amount`), kèm mã xuất nhiều lần nhất để so. "nhiều lần / thường xuyên / số lượng", "xuất / dùng nhiều nhất" và tool `get_item_insight` vẫn theo số lần. `CmText.itemLabel`: "*" trong tên vật tư → "×" (FE đọc markdown làm mất dấu: "455*150*228.60MM" hiện "455150228.60MM"). Sửa 3 case eval (chưa chạy). |
+| 2026-12-16 | Cost Monitoring: "Vì sao X ngày 14/12 chi cao?" trước trả nguyên nhân dự báo vượt của cả tháng (`why_frame`); nay là template `why_day`: chi ngày đó, thứ hạng, so trung bình các ngày có chi khác, 5 vật tư tốn tiền nhất + tỷ trọng trong chi phí trực tiếp của ngày. `item_compare` thêm câu chốt ở đầu (vật tư tốn tiền nhất từng khung). Thêm 1, sửa 1 case eval (chưa chạy). |
+| 2026-12-16 | Cost Monitoring: template `day_compare` cho câu so 2 ngày của 1 khung ("Vì sao X ngày 14/12 chi cao hơn ngày 1/12?", "So sánh … ngày 14/12 với ngày 1/12"). Trước đó qua Claude nhưng không giải thích được vì `explain_variance` chỉ có vật tư của ngày chi cao nhất. Thêm 1 case eval (chưa chạy). |
+| 2026-12-16 | Cost Monitoring: (1) tiến độ của trợ lý tính theo **ngày làm việc** (`WD_Office`) như màn hình chi tiết (PRESS T&SL đến 15/12: 161.7 × 13/27 = 77.9, trước 78.2 theo ngày lịch) – áp dụng cho tiến độ, chi vượt tiến độ, kịch bản "chi đúng target", dự báo dự phòng theo Fluct, `get_daily_series`, điểm chênh của gợi ý "cần theo dõi", đường nhịp / ngày của chart chi từng ngày. `CostMonitoringSnapshotLoader` đọc thêm lịch khi nạp snapshot. (2) `why_day` tách tổng ngày = chi phí trực tiếp + phân bổ, điều chỉnh. (3) Ngưỡng "gần hết FC+Inven" 90% đã xác nhận. Chưa chạy eval. |
+| 2026-12-16 | "Theo tiến độ nên chi" (`CostMonitoringAssessment.paceTarget`) tính từ Fluct / FC đã làm tròn 1 chữ số: trước đó dùng số gốc nên ghi "161.7 × 13/27 = 77.8", lệch 0.1 so với màn hình (77.9). Kịch bản "từ nay chi đúng target" tính theo cùng số này. |
+| 2026-12-16 | Cost Monitoring – sau khi chấm 5 câu qua Claude: (1) câu "so với tháng trước, nguyên nhân": khối KẾT LUẬN kèm top 3 Category / vật tư tăng và giảm (`ExplainVarianceTool.samePeriodChanges`); trước đó chỉ lấy từ `explain_variance`, bị cắt ở 3000 ký tự nên mất phần "giảm mạnh nhất". (2) "… có nên lo không" (1 bộ phận, câu dự báo): mở đầu bằng mức rủi ro tính sẵn (`worryInstruction`), không đẩy lại "do người quản lý quyết định". (3) Dự báo ghi "phân bổ PL Simu theo lịch nhà máy" (`WD_All`) thay "ngày làm việc còn lại", tránh lẫn với lịch văn phòng của tiến độ. Chưa chạy eval. |
