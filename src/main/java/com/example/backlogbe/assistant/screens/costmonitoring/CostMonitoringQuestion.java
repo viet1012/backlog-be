@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 //
 // normalize : chữ thường + NFC (tiếng Việt gõ tổ hợp dấu vẫn khớp từ khóa)
 // divs      : PRESS ("press", "pr") | MOLD ("mold") | GUIDE ("guide", "pguide", "mguide") – từ đứng riêng
-// costs     : OT ("ot") | T&SL ("t&sl", "tsl") | RM ("rm") – từ đứng riêng
+// costs     : OT ("ot") | T&SL ("t&sl", "tsl", gõ thiếu "t&s") | RM ("rm") – từ đứng riêng
 // frame     : đúng 1 khung (div × cost) mà câu hỏi nhắm tới:
 //             đúng 1 bộ phận + 1 loại chi phí trong câu hỏi; phần thiếu lấy từ ô đang xem (drawer);
 //             ≥ 2 bộ phận / loại chi phí, vẫn thiếu, hoặc câu hỏi có ý hỏi khung khác (asksOtherFrames) -> null
@@ -36,13 +36,13 @@ final class CostMonitoringQuestion {
 	// "mo" chỉ nhận khi đi kèm loại chi phí ("MO T&SL") hoặc đứng cạnh bộ phận khác ("PR với MO") – test 1440 ext-195
 	// "PR với MO bên nào chi đậm hơn?" chỉ hiểu PRESS
 	private static final Pattern MOLD = word("mold"
-			+ "|mo(?=\\s+(?:t\\s*&\\s*sl|tsl|rm|ot)(?![\\p{L}\\p{N}_]))"
+			+ "|mo(?=\\s+(?:t\\s*&\\s*sl?|tsl|rm|ot)(?![\\p{L}\\p{N}_]))"
 			+ "|(?<=(?:pr|press|guide|gu)\\s{1,3}(?:và|va|với|voi|vs|and|,|&)\\s{0,3})mo"
 			+ "|mo(?=\\s{0,3}(?:và|va|với|voi|vs|and|,|&)\\s{1,3}(?:pr|press|guide|gu)(?![\\p{L}\\p{N}_]))");
 	private static final Pattern GUIDE = word("p?guide|mguide");
 
 	private static final Pattern OT = word("ot");
-	private static final Pattern TSL = word("t\\s*&\\s*sl|tsl");
+	private static final Pattern TSL = word("t\\s*&\\s*sl?|tsl");
 	private static final Pattern RM = word("rm");
 
 	private static final List<String> CONCEPT_KEYWORDS = List.of(

@@ -129,7 +129,7 @@ public class CostMonitoringDetailService {
 		CostMonitoringAssessment assessment = chart != null ? CostMonitoringAssessment.of(snapshot, chart) : null;
 
 		// Cùng thứ tự tính như khi truyền thẳng vào constructor (kpi -> daily -> transactions)
-		Kpi kpi = buildKpi(chart, assessment, div, actDay, ratios);
+		Kpi kpi = buildKpi(chart, assessment, div, snapshot.workingDaysTo(actDay), ratios);
 		List<Daily> daily = buildDaily(chart, asOf, div, ratios);
 		TransactionPage transactions = buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize);
 
@@ -175,7 +175,7 @@ public class CostMonitoringDetailService {
 			CostChartDto chart,
 			CostMonitoringAssessment a,
 			String div,
-			int actDay,
+			int workDaysElapsed,
 			TreeMap<LocalDate, DailyRatio> ratios
 	) {
 
@@ -196,7 +196,7 @@ public class CostMonitoringDetailService {
 			projectedEom = null;
 		} else if (a.closed()) {
 			// Tháng đã kết thúc: không còn dự báo, cuối tháng = Actual cả tháng
-			currentRate = actDay > 0 ? CmText.r2(act / actDay) : null;
+			currentRate = workDaysElapsed > 0 ? CmText.r2(CmText.r1(act) / workDaysElapsed) : null;
 			projectedEom = CmText.r1(act);
 		} else {
 			currentRate = CmText.r2(a.currentRate());

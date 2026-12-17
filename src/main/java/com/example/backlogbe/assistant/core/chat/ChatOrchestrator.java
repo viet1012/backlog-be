@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 // =========================================================
@@ -93,6 +94,8 @@ public class ChatOrchestrator {
 
 	// answerIntent trong audit khi PromptGuard từ chối câu đòi in hướng dẫn hệ thống
 	static final String INTENT_PROMPT_GUARD = "prompt_guard";
+	// Câu hỏi tiếng Nhật, LLM lỗi nhưng đã có câu trả lời template tiếng Anh
+	private static final String UNTRANSLATED_NOTE_JA = "（現在、日本語に翻訳できないため、英語で表示します。）\n\n";
 	// answerIntent khi PromptGuard từ chối yêu cầu soạn email / văn bản / dịch / code
 	static final String INTENT_OFF_TOPIC = "off_topic";
 
@@ -104,6 +107,7 @@ public class ChatOrchestrator {
 
 	private final ScreenRegistry screenRegistry;
 	private final PromptBuilder promptBuilder;
+	private final JapaneseQuestionNormalizer japaneseNormalizer;
 	private final AnswerPostProcessor answerPostProcessor;
 	private final LlmClient llmClient;
 	private final LlmConcurrencyLimiter concurrencyLimiter;
@@ -186,10 +190,15 @@ public class ChatOrchestrator {
 		String question = validateQuestion(request.question());
 		Map<String, String> params = validateParams(request.params());
 		List<ChatMessage> history = sanitizeHistory(request.history());
-		// Câu hỏi tiếng Anh rõ ràng -> trả lời tiếng Anh dù FE gửi lang=vi
-		String lang = PromptGuard.effectiveLang(question, validateLang(request.lang()));
+		// Câu hỏi tiếng Anh / Nhật rõ ràng -> trả lời bằng ngôn ngữ đó dù FE gửi lang=vi
+		String replyLang = PromptGuard.effectiveLang(question, validateLang(request.lang()));
+		// Nhãn context / tool / kết luận / chart: chỉ có vi, en
+		String lang = PromptBuilder.dataLang(replyLang);
+		boolean japanese = PromptBuilder.LANG_JA.equals(replyLang);
+		// Bản dùng để nhận diện tháng, loại câu hỏi, pre-fetch; LLM vẫn nhận câu gốc
+		String matchQuestion = japanese ? japaneseNormalizer.normalize(question, screenKey) : question;
 
-		trace.request(screenKey, lang, params, question);
+		trace.request(screenKey, replyLang, params, question);
 
 		Route localRoute = new Route(llmClient, circuitBreaker, assistantProperties.getLlm().getModel(),
 				reasoningEffort(question), assistantProperties.getLlm().getPromptTokenWarn(), MAX_TOTAL_DURATION);
@@ -213,7 +222,7 @@ public class ChatOrchestrator {
 				trace.templateAnswer(INTENT_PROMPT_GUARD);
 				answerSource = AssistantAuditTrace.ANSWER_TEMPLATE;
 				ok = true;
-				return new AssistantChatResponse(PromptGuard.refusal(lang), List.of(), null);
+				return new AssistantChatResponse(PromptGuard.refusal(replyLang), List.of(), null);
 			}
 
 			// Yêu cầu soạn email / văn bản / dịch / code: ngoài phạm vi, từ chối ngay, không gọi LLM
@@ -221,7 +230,7 @@ public class ChatOrchestrator {
 				trace.templateAnswer(INTENT_OFF_TOPIC);
 				answerSource = AssistantAuditTrace.ANSWER_TEMPLATE;
 				ok = true;
-				return new AssistantChatResponse(PromptGuard.offTopicRefusal(lang), List.of(), null);
+				return new AssistantChatResponse(PromptGuard.offTopicRefusal(replyLang), List.of(), null);
 			}
 
 			ScreenModule module = screenRegistry.find(screenKey);
@@ -231,21 +240,26 @@ public class ChatOrchestrator {
 
 			// Tháng nhắc trong câu hỏi (QuestionMonthDetector); màn hình hỗ trợ tháng: dựng thêm context tháng được hỏi
 			QuestionMonthDetector.MonthPlan plan =
-					QuestionMonthDetector.plan(question, supportsMonth, params, YearMonth.now());
+					QuestionMonthDetector.plan(matchQuestion, supportsMonth, params, YearMonth.now());
 
 			// Hướng dẫn trả lời của màn hình (chỉ câu hỏi theo tháng đang xem; params tháng đang xem = params gốc)
-			AnswerGuide guide = answerGuide(module, screenKey, question, plan, params, lang);
+			AnswerGuide guide = answerGuide(module, screenKey, matchQuestion, plan, params, lang);
 			trace.intentMatch(guide != null ? guide.intentMatch() : null);
 
 			// Câu trả lời template: code render sẵn -> không context / pre-fetch / LLM, không giữ suất LLM
-			if (guide != null && guide.hasDirectAnswer() && assistantProperties.getTemplateAnswers().isEnabled()) {
+			boolean hasTemplate = guide != null && guide.hasDirectAnswer()
+					&& assistantProperties.getTemplateAnswers().isEnabled();
+			// Template không có bản Nhật: số vẫn do code tính, LLM chỉ dịch (PromptBuilder.precomputedAnswer)
+			String toTranslate = japanese && hasTemplate ? guide.directAnswer() : null;
+
+			if (hasTemplate && toTranslate == null) {
 
 				trace.templateAnswer(guide.intent());
 				answerSource = AssistantAuditTrace.ANSWER_TEMPLATE;
 
 				String answer = answerPostProcessor.process(guide.directAnswer(), screenKey, lang);
-				List<AssistantChart> charts = charts(module, screenKey, guide, question, plan, params, lang);
-				AssistantCard card = card(module, screenKey, guide, question, plan, params, lang);
+				List<AssistantChart> charts = charts(module, screenKey, guide, matchQuestion, plan, params, lang);
+				AssistantCard card = card(module, screenKey, guide, matchQuestion, plan, params, lang);
 				ok = true;
 
 				return new AssistantChatResponse(answer, List.of(), null, suggestions(guide), charts, card);
@@ -261,20 +275,25 @@ public class ChatOrchestrator {
 
 			if (claudeRoute != null) {
 				trace.model(claudeRoute.model(), claudeRoute.effort());
-			} else {
+			} else if (toTranslate == null) {
 				checkLocalCircuit(screenKey);
 			}
 
 			int promptTokenWarn = (claudeRoute != null ? claudeRoute : localRoute).promptTokenWarn();
 
 			// Giữ 1 suất đồng thời cho cả câu hỏi (context + mọi lần gọi LLM); đầy thì xếp hàng chờ (LlmConcurrencyLimiter)
-			String answer = concurrencyLimiter.run(() -> {
+			Supplier<String> llmAnswer = () -> concurrencyLimiter.run(() -> {
+
+				// Có sẵn template để trả thay: LLM đang lỗi -> báo lỗi tại đây để dùng template
+				if (claudeRoute == null && toTranslate != null) {
+					checkLocalCircuit(screenKey);
+				}
 
 				// Hạn chót cho cả câu hỏi (context + tool + mọi lần gọi LLM)
 				long deadlineNanos = System.nanoTime() + MAX_TOTAL_DURATION.toNanos();
 
 				long stepStart = System.nanoTime();
-				String context = screenRegistry.buildContext(screenKey, params, lang, question);
+				String context = screenRegistry.buildContext(screenKey, params, lang, matchQuestion);
 				trace.contextMs(logStep("context", stepStart));
 
 				List<AssistantTool> tools = screenRegistry.tools(screenKey);
@@ -300,7 +319,7 @@ public class ChatOrchestrator {
 				List<String> questionHints = new ArrayList<>();
 				PrefetchStats prefetchStats = new PrefetchStats();
 				stepStart = System.nanoTime();
-				context = prefetch(module, screenKey, question, context, tools, prefetchMonths(plan, builtMonths),
+				context = prefetch(module, screenKey, matchQuestion, context, tools, prefetchMonths(plan, builtMonths),
 						monthScope, lang, sources, questionHints, prefetchStats, trace);
 				trace.prefetchMs(logStep("prefetch", stepStart));
 
@@ -314,14 +333,17 @@ public class ChatOrchestrator {
 
 				// Hướng dẫn trả lời của màn hình (đã tính ở trên): khối kết luận trước "Câu hỏi:";
 				// pre-fetch đã đủ -> tool_choice none
-				String conclusion = guide != null && guide.hasConclusion() ? guide.conclusion() : null;
-				boolean toolsDisabled = guide != null && guide.toolsSufficient() && prefetchStats.allSucceeded();
+				String conclusion = toTranslate != null ? PromptBuilder.precomputedAnswer(toTranslate)
+						: guide != null && guide.hasConclusion() ? guide.conclusion() : null;
+				// Template cần dịch có thể khớp nhầm -> vẫn cho gọi tool
+				boolean toolsDisabled = toTranslate == null
+						&& guide != null && guide.toolsSufficient() && prefetchStats.allSucceeded();
 				String toolChoice = toolsDisabled ? LlmClient.TOOL_CHOICE_NONE : LlmClient.TOOL_CHOICE_AUTO;
 
 				trace.answerGuide(guide != null ? guide.intent() : null, conclusion != null, toolChoice);
 
 				List<ChatMessage> messages =
-						promptBuilder.build(screenKey, context, history, annotated, lang, questionHints, conclusion);
+						promptBuilder.build(screenKey, context, history, annotated, replyLang, questionHints, conclusion);
 
 				// Kích thước prompt (audit + WARN khi gần Context Length)
 				int promptChars = promptChars(messages);
@@ -364,17 +386,29 @@ public class ChatOrchestrator {
 				// Câu trả lời chép nguyên văn system prompt -> thay bằng câu từ chối
 				if (PromptGuard.leaksSystemPrompt(raw, systemPrompt(messages))) {
 					log.warn("Assistant: system prompt leak blocked rid={} screenKey={}", RequestTiming.rid(), screenKey);
-					return PromptGuard.refusal(lang);
+					return PromptGuard.refusal(replyLang);
 				}
 
 				// Chốt chặn cuối: thay mã nội bộ còn sót; vi: dấu phẩy thập phân -> dấu chấm
 				return answerPostProcessor.process(raw, screenKey, lang);
 			});
 
+			String answer;
+			try {
+				answer = llmAnswer.get();
+			} catch (LlmUnavailableException e) {
+				if (toTranslate == null) {
+					throw e;
+				}
+				log.warn("Assistant: translation failed, return template rid={} screenKey={} error={}",
+						RequestTiming.rid(), screenKey, e.getClass().getSimpleName());
+				answer = UNTRANSLATED_NOTE_JA + answerPostProcessor.process(toTranslate, screenKey, lang);
+			}
+
 			// Câu từ chối do lộ system prompt: không kèm chart / thẻ
-			boolean refused = PromptGuard.refusal(lang).equals(answer);
-			List<AssistantChart> charts = refused ? List.of() : charts(module, screenKey, guide, question, plan, params, lang);
-			AssistantCard card = refused ? null : card(module, screenKey, guide, question, plan, params, lang);
+			boolean refused = PromptGuard.refusal(replyLang).equals(answer);
+			List<AssistantChart> charts = refused ? List.of() : charts(module, screenKey, guide, matchQuestion, plan, params, lang);
+			AssistantCard card = refused ? null : card(module, screenKey, guide, matchQuestion, plan, params, lang);
 			ok = true;
 
 			return new AssistantChatResponse(answer, List.copyOf(sources), answeredMonth[0], List.of(), charts, card);
@@ -796,7 +830,8 @@ public class ChatOrchestrator {
 			String lang
 	) {
 
-		if (!visualsAllowed(module, guide, plan)) {
+		// FE gập phần chữ dưới thẻ: câu LLM trả lời (code không chắc người dùng hỏi gì) không kèm thẻ, để chữ hiện ngay
+		if (!visualsAllowed(module, guide, plan) || !guide.hasDirectAnswer()) {
 			return null;
 		}
 
@@ -1149,8 +1184,9 @@ public class ChatOrchestrator {
 
 		String value = lang.trim().toLowerCase(Locale.ROOT);
 
-		if (!PromptBuilder.LANG_VI.equals(value) && !PromptBuilder.LANG_EN.equals(value)) {
-			throw new IllegalArgumentException("lang must be \"vi\" or \"en\".");
+		if (!PromptBuilder.LANG_VI.equals(value) && !PromptBuilder.LANG_EN.equals(value)
+				&& !PromptBuilder.LANG_JA.equals(value)) {
+			throw new IllegalArgumentException("lang must be \"vi\", \"en\" or \"ja\".");
 		}
 
 		return value;

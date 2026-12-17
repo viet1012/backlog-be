@@ -299,7 +299,7 @@ public class ExplainVarianceTool implements AssistantTool {
 				.append('\n');
 
 		// Đặt ngay đầu (trước phân tích) để không bị cắt khi kết quả dài; tháng đã kết thúc -> trống
-		appendProjected(sb, a, n, lang);
+		appendProjected(sb, a, snapshot.workingDays(), lang);
 
 		CoverageBase coverage = appendAnalysis(sb, a, chart, d, n, lang);
 
@@ -394,7 +394,7 @@ public class ExplainVarianceTool implements AssistantTool {
 					.append("|Actual=").append(CmText.k1(a.act()))
 					.append('\n');
 
-			appendProjected(sb, a, n, lang);
+			appendProjected(sb, a, snapshot.workingDays(), lang);
 
 			appendAnalysis(sb, a, chart, d, n, lang);
 
@@ -517,15 +517,15 @@ public class ExplainVarianceTool implements AssistantTool {
 	// KỊCH BẢN CUỐI THÁNG (dùng chung 1 bộ phận / ALL, cùng nội dung với context)
 	//
 	//   "Nếu từ nay chi đúng target" = Act + Fluct × phần ngày làm việc còn lại
-	//   "Nếu giữ tốc độ hiện tại"    = Act / Dk × N (Dk = ngày có actual mới nhất của khung)
+	//   "Nếu giữ tốc độ hiện tại"    = Act / ngày làm việc đến Dk × ngày làm việc cả tháng (Dk = ngày có actual mới nhất của khung)
 	//   Mỗi kịch bản so với Fluct và FC, có dấu (code tự so sánh)
-	//   "Ngân sách còn lại mỗi ngày" = (Fluct − Act) / (N − D) so với "Nhịp target mỗi ngày" = Fluct / N
+	//   "Ngân sách còn lại mỗi ngày" = (Fluct − Act) / ngày làm việc còn lại so với "Nhịp target mỗi ngày" = Fluct / ngày làm việc cả tháng
 	// =========================================================
 
 	// Dự báo cuối tháng theo tốc độ chi hiện tại (projectedEom) + so với Fluct (projectedOver) / FC.
 	// Đặt trước kịch bản để model dùng cho câu hỏi "cứ chi như vậy / dự báo / cuối tháng".
 	// Dự báo CHÍNH (PL Estimate) trước, rồi dự báo PHỤ theo tốc độ chi hiện tại; tháng đã kết thúc -> không ghi
-	private static void appendProjected(StringBuilder sb, CostMonitoringAssessment a, int n, String lang) {
+	private static void appendProjected(StringBuilder sb, CostMonitoringAssessment a, int workDays, String lang) {
 
 		String estimate = CmText.estimateLine(a, lang);
 
@@ -533,7 +533,7 @@ public class ExplainVarianceTool implements AssistantTool {
 			sb.append(estimate).append('\n');
 		}
 
-		String line = CmText.projectedLine(a, n, lang);
+		String line = CmText.projectedLine(a, workDays, lang);
 
 		if (!line.isEmpty()) {
 			sb.append(line).append('\n');

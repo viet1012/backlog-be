@@ -78,8 +78,8 @@ public record CostDetailResponse(
 	 *                       null = chưa có (vd OT) -> FE hiển thị "-"
 	 * estimateNote        : "(theo FC)" khi PL_TGT null mà có Estimate (tháng đang diễn ra); còn lại null
 	 * pctOfFluct          : Actual / Fluct × 100 (1 chữ số, như badge)
-	 * currentRate         : tốc độ chi hiện tại = Actual / số ngày đến asOfDate (K$/ngày, 2 chữ số)
-	 * projectedEom        : dự báo cuối tháng theo tốc độ chi hiện tại = currentRate × N
+	 * currentRate         : tốc độ chi hiện tại = Actual / số ngày làm việc (WD_Office) đến asOfDate (K$/ngày làm việc, 2 chữ số)
+	 * projectedEom        : dự báo cuối tháng theo tốc độ chi hiện tại = currentRate × số ngày làm việc cả tháng
 	 *                       (tháng đã kết thúc = Actual cả tháng)
 	 * projectedOver       : projectedEom − Fluct (dương = dự báo vượt Fluct)
 	 * projectedOverFc     : projectedEom − FC

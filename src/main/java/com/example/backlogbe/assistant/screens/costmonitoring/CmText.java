@@ -83,7 +83,7 @@ public final class CmText {
 	//
 	//   "Nếu từ nay chi đúng target: cuối tháng=205.3 K$; so với Fluct=+5.1 K$ (vượt Fluct); so với FC=-3.0 K$ (dưới FC)"
 	//   "Nếu giữ tốc độ hiện tại: tốc độ=9.88 K$/ngày; cuối tháng=296.4 K$; so với Fluct=…; so với FC=…"
-	//   "Ngân sách còn lại mỗi ngày=1.25 K$/ngày; Nhịp target mỗi ngày=6.45 K$/ngày (Fluct / N); <so sánh>"
+	//   "Ngân sách còn lại mỗi ngày=1.25 K$/ngày; Nhịp target mỗi ngày=6.45 K$/ngày (FC+Inven / số ngày làm việc); <so sánh>"
 	// Bên trong mỗi phần dùng "; " (không dùng "|") để ghép được vào dòng context.
 	// =========================================================
 
@@ -121,7 +121,7 @@ public final class CmText {
 		StringBuilder budget = new StringBuilder(t(lang, "Ngân sách còn lại mỗi ngày=", "Remaining budget per day="));
 		budget.append(a.remainingPerDay() == null ? noData(lang) : signedRate(a.remainingPerDay(), lang))
 				.append(t(lang, "; Nhịp target mỗi ngày=", "; Target daily rate="))
-				.append(a.fluctDailyRate() == null ? noData(lang) : rate(a.fluctDailyRate(), lang) + t(lang, " (FC+Inven / N, theo ngày lịch)", " (FC+Inven / N, calendar days)"));
+				.append(a.fluctDailyRate() == null ? noData(lang) : rate(a.fluctDailyRate(), lang) + t(lang, " (FC+Inven / số ngày làm việc)", " (FC+Inven / working days)"));
 
 		String compare = budgetVsRate(a.remainingPerDay(), a.fluctDailyRate(), lang);
 		if (!compare.isEmpty()) {
@@ -136,7 +136,7 @@ public final class CmText {
 	 * Dự báo cuối tháng theo tốc độ chi hiện tại (projectedEom / projectedOver / projectedOverFc của
 	 * CostMonitoringAssessment), 2 dòng cho explain_variance, kết luận do code so sánh (model không tự so):
 	 *   "Kết luận nếu cứ chi như hiện tại=Dự báo VƯỢT Fluct +86.0 K$; dự báo VƯỢT FC +98.8 K$"
-	 *   "Dự báo cuối tháng theo tốc độ chi hiện tại=274.0 K$|Tốc độ chi hiện tại=9.13 K$/ngày (× N=30 ngày)
+	 *   "Dự báo cuối tháng theo tốc độ chi hiện tại=274.0 K$|Tốc độ chi hiện tại=10.96 K$/ngày (× 25 ngày làm việc)
 	 *    |Dự báo so với Fluct=+86.0 K$ (dự báo vượt Fluct)|Dự báo so với FC=+98.8 K$ (dự báo vượt FC)"
 	 * Không có số (thiếu Actual / tháng đã kết thúc) -> "".
 	 */
@@ -168,7 +168,7 @@ public final class CmText {
 				t(lang, "dự báo dưới FC, còn dư", "forecast below FC, headroom"));
 	}
 
-	public static String projectedLine(CostMonitoringAssessment a, int n, String lang) {
+	public static String projectedLine(CostMonitoringAssessment a, int workDays, String lang) {
 
 		if (a.projectedEom() == null) {
 			return "";
@@ -182,7 +182,7 @@ public final class CmText {
 				+ t(lang, "Dự báo cuối tháng theo tốc độ chi hiện tại=", "Month-end projection at current spending rate=")
 				+ k1(a.projectedEom())
 				+ t(lang, "|Tốc độ chi hiện tại=", "|Current spending rate=") + rate(a.currentRate(), lang)
-				+ " (× N=" + n + t(lang, " ngày)", " days)")
+				+ " (× " + workDays + t(lang, " ngày làm việc)", " working days)")
 				+ t(lang, "|Dự báo so với FC+Inven=", "|Projection vs FC+Inven=")
 				+ signedK(a.projectedOver(),
 				t(lang, "dự báo vượt FC+Inven", "projected above FC+Inven"),

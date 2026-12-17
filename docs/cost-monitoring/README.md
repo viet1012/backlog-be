@@ -166,13 +166,16 @@ Trường hợp đặc biệt:
 | Tên không có trong master | **Không tính vào bộ phận nào** | Tra tiếp theo mã trong `CostCodeMaster`; vẫn không có → **PR** |
 | Tên chứa `CAC` và Category chứa `MO` | – | Luôn tính cho MO |
 
-**Phân bổ chi phí chung** (chỉ `T&SL`). Tỷ lệ ghi cứng trong CTE `R` của `sql/02_fn_cost_actual_daily.sql`, lấy từ Excel `TTL!F2:J4`:
+**Phân bổ chi phí chung** (chỉ `T&SL`). Tỷ lệ ghi cứng **theo ngày hiệu lực** trong CTE `R` của `sql/02_fn_cost_actual_daily.sql`, lấy từ Excel `TTL!F2:J4`:
 
-| Nhóm | PR | MO | Guide |
-|---|---|---|---|
-| `HT2` | 76,26% | 23,74% | 0% |
-| `F2` | 47,26% | 24,44% | 28,30% |
-| `HT-G` | 0% | 0% | 100% |
+| Áp dụng | Nhóm | PR | MO | Guide |
+|---|---|---|---|---|
+| Đến 30/11/2026 | `HT2` | 76,26% | 23,74% | 0% |
+| | `F2` | 47,26% | 24,44% | 28,30% |
+| | `HT-G` | 0% | 0% | 100% |
+| Từ 01/12/2026 (ngày bắt đầu cần xác nhận) | `HT2` | 62,98% | 37,02% | 0% |
+| | `F2` | 44,24% | 23,72% | 32,04% |
+| | `HT-G` | 0% | 0% | 100% |
 
 ### 4.2. Target
 
@@ -202,7 +205,7 @@ Có **hai** cách dự báo. N = số ngày trong tháng, D = ngày có Actual m
 | | Cách tính | Dùng để |
 |---|---|---|
 | **Chính** – `estimate*` | Estimate ngày cuối tháng; không có thì Actual + FC+Inven × phần ngày làm việc còn lại (`WD_Office`) | Quyết định trạng thái, đếm "N khung dự báo vượt" |
-| **Phụ** – `projected*` | Actual / D × N | Tham khảo. Màn hình phải ghi rõ "theo tốc độ chi hiện tại" |
+| **Phụ** – `projected*` | Actual / ngày làm việc đến D × ngày làm việc cả tháng (`WD_Office`; trước 2026-12-17 theo ngày lịch) | Tham khảo. Màn hình phải ghi rõ "theo tốc độ chi hiện tại" |
 
 Trạng thái `forecast.status`:
 
@@ -290,8 +293,8 @@ Ví dụ rút gọn, số minh họa:
         "status": "WILL_EXCEED", "actualPctOfFluct": 57.4757,
         "estimateBase": "PL", "estimateEom": 213.44, "estimateOver": 7.4, "estimateOverFc": 13.4,
         "estimatePctOfFluct": 103.5922, "estimateOverPct": 3.6,
-        "projectedEom": 222.0, "projectedOver": 16.0, "projectedOverFc": 22.0,
-        "projectedPctOfFluct": 107.767, "projectedOverPct": 7.8
+        "projectedEom": 227.6923, "projectedOver": 21.7, "projectedOverFc": 27.7,
+        "projectedPctOfFluct": 110.534, "projectedOverPct": 10.5
       }
     }
   ]
@@ -319,7 +322,7 @@ Ví dụ rút gọn, số minh họa:
   "kpi": {
     "fc": 200.0, "fluct": 206.0, "ratioPct": 3.0, "actMtd": 118.4,
     "estimateEom": 213.4, "estimateNote": null, "pctOfFluct": 57.5,
-    "currentRate": 7.4, "projectedEom": 222.0, "projectedOver": 16.0, "projectedOverFc": 22.0,
+    "currentRate": 9.11, "projectedEom": 227.7, "projectedOver": 21.7, "projectedOverFc": 27.7,
     "status": "OK"
   },
   "daily": [
@@ -348,6 +351,7 @@ Ví dụ rút gọn, số minh họa:
 - `asOfDate`: ngày có Actual mới nhất của khung. `null` = chưa có Actual; khi đó `daily` và (nếu không lọc `date`) `transactions` rỗng.
 - `kpi.status` chỉ có `OVER` / `OK` / `null`, so Actual với FC+Inven. Trạng thái dự báo lấy từ `/chart`.
 - `kpi.estimateNote` = `"(theo FC)"` khi Estimate tính theo FC vì không có PL.
+- `kpi.currentRate` = Actual / số ngày **làm việc** đến `asOfDate` (K$/ngày làm việc); `projectedEom` = `currentRate` × `pace.workingDays`.
 - Tháng đã kết thúc: `projectedEom` = Actual cả tháng.
 - Tổng `daily` đúng bằng `kpi.actMtd`. `daily` âm = trả kho / điều chỉnh nhiều hơn xuất.
 - `pace.days` có đủ mọi ngày trong tháng, kể cả ngày chưa tới.
@@ -534,7 +538,7 @@ EXEC [KVH].dbo.sp_CostMonitoringChart @MonthStart = '2026-11-01', @SimuWeek = NU
 | Thay đổi | Cần làm |
 |---|---|
 | Thêm / đổi tên cost center, mã RM (sheet `MasterCost`) | Sửa `01_cost_master.sql`, chạy lại |
-| Đổi tỷ lệ phân bổ (`TTL!F2:J4`) | Sửa CTE `R` trong `02_fn_cost_actual_daily.sql`, chạy lại |
+| Đổi tỷ lệ phân bổ (`TTL!F2:J4`) | Trong CTE `R` của `02_fn_cost_actual_daily.sql`: sửa `ToD` của dòng cuối, thêm dòng mới theo ngày bắt đầu, chạy lại. Không sửa tỷ lệ của dòng cũ |
 | Đổi điều kiện lọc (Factory, GL, Movingtype) hoặc cách xếp bộ phận | Sửa **cả 2 nơi**: `02_fn_cost_actual_daily.sql` và `TSL_BASE` / `RM_BASE` trong `CostTopItemsRepository`. Sửa một nơi thì tổng giao dịch lệch Actual |
 | Đổi mã cost center của bộ phận | Như trên, thêm `CostMonitoringSnapshot.DIV_COST_CENTERS` |
 | Năm tài chính mới, đổi tên file OT | Cập nhật `cost-monitoring.ot.share-path` và script copy file (nếu chạy Docker) |
@@ -578,7 +582,11 @@ ORDER BY SoDong DESC;
 - **Ngày 1 hằng tháng chưa có FC+Inven.** SP lấy Ratio của hôm qua nhưng chỉ đọc `F2_Working_Date` trong tháng đang xem, nên ngày 1
   (và mọi tháng tương lai) đường FC+Inven là `null`. Suy ra từ SQL, chưa chạy thử.
 - **Bỏ sót không có cảnh báo.** Dòng T&SL có tên cost center lạ bị loại khỏi mọi bộ phận; dòng RM lạ dồn vào PR. Màn hình không báo.
-- **Tỷ lệ phân bổ áp dụng cho mọi tháng.** Đổi tỷ lệ thì số của các tháng cũ cũng đổi theo.
+- **Ratio (`Adj_Ratio_*`) do file Excel ghi.** Nút Update (macro `UpdateToSQL`) trong "KVH Cost Monitoring.xlsb" ghi Ratio cả tháng vào `F2_Working_Date`
+  (`UpdID = 'Auto'` là chữ do macro điền). Không bấm thì FC+Inven còn theo Ratio cũ, màn hình không báo; xem `UpdDT` để biết lần ghi cuối.
+  Có tiến trình khác cùng ghi hay không: cần xác nhận.
+- **Tỷ lệ phân bổ không tự cập nhật.** Excel đổi tỷ lệ mà chưa thêm dòng trong SQL thì Actual T&SL lệch Excel, dù tổng 3 bộ phận vẫn khớp
+  (đã gặp 2026-12-17: PRESS 103.1 so với Excel 101.3).
 - **OT âm tính là 0**, theo công thức Excel `IF(K>0,K,0)` (cần xác nhận với người giữ file).
 - **Điều kiện lọc viết ở 2 nơi** (SQL và Java), phải sửa cùng nhau ([mục 11](#11-việc-cần-làm-khi-dữ-liệu-nguồn-đổi)).
 
