@@ -110,15 +110,25 @@ public class CostMonitoringSuggestionConditions {
 
 	/*
 	 * Greeting theo dữ liệu (ưu tiên từ trên xuống):
-	 *   có khung "over"          -> "Có x khung đã vượt target, xem nhé!"
-	 *   có khung "forecast_over" -> "Có x khung dự báo vượt, cần chú ý!"
-	 *   còn lại                  -> "Chi phí tháng này đang ổn!"
+	 *   có cả "over" và "forecast_over" -> "Có x khung đã vượt, y khung dự báo vượt target, xem nhé!"
+	 *     (badge trên chart là % DỰ BÁO nên khung chỉ dự báo vượt cũng đỏ – nói cả 2 số để khớp màn hình)
+	 *   chỉ có khung "over"          -> "Có x khung đã vượt target, xem nhé!"
+	 *   chỉ có khung "forecast_over" -> "Có x khung dự báo vượt, cần chú ý!"
+	 *   còn lại                      -> "Chi phí tháng này đang ổn!"
+	 * 1 khung chỉ thuộc 1 trong 2 nhóm (conditions(): over, else forecast_over) -> cộng không bị trùng.
 	 */
 	public String greeting(List<SuggestionCondition> conditions, String lang) {
 
 		long over = conditions.stream().filter(c -> "over".equals(c.when())).count();
 		long forecastOver = conditions.stream().filter(c -> "forecast_over".equals(c.when())).count();
 		boolean en = CmText.isEn(lang);
+
+		if (over > 0 && forecastOver > 0) {
+			return en
+					? over + (over == 1 ? " chart is" : " charts are") + " already over target, "
+							+ forecastOver + " forecast to exceed – take a look!"
+					: "Có " + over + " khung đã vượt, " + forecastOver + " khung dự báo vượt target, xem nhé!";
+		}
 
 		if (over > 0) {
 			return en
