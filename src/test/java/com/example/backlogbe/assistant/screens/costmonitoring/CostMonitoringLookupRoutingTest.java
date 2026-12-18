@@ -137,6 +137,23 @@ class CostMonitoringLookupRoutingTest {
 		assertNull(kind("Cuối tháng PRESS RM có vượt không?"));
 	}
 
+	// Test 2026-12-18: "xài theo tgt/day thì cuối tháng có vượt ko" trả thẻ dự báo theo tốc độ hiện tại
+	@Test
+	void spendAtDailyTargetQuestions() {
+		assertEquals(CostMonitoringLookupAnswers.AT_DAILY_TARGET, perDay("xài theo tgt/day thì cuối tháng có vượt ko"));
+		assertEquals(CostMonitoringLookupAnswers.AT_DAILY_TARGET,
+				perDay("Nếu chi đúng target mỗi ngày thì MOLD T&SL có vượt FC+Inven không?"));
+		assertEquals(CostMonitoringLookupAnswers.AT_DAILY_TARGET, perDay("If we spend at daily target, will it exceed?"));
+		// Không phải giả định chi theo TGT/ngày
+		assertNull(perDay("Cứ chi như vậy thì PRESS T&SL có vượt FC không?"));
+		assertNull(perDay("Vì sao chi theo target ngày mà vẫn vượt?"));
+		assertEquals(CostMonitoringLookupAnswers.DAILY_TARGET, perDay("target mỗi ngày của MOLD T&SL là bao nhiêu"));
+	}
+
+	private static String perDay(String question) {
+		return CostMonitoringLookupAnswers.perDayOrBasesKind(question, CostMonitoringIntentClassifier.fold(question));
+	}
+
 	private static String itemChange(String question) {
 		return CostMonitoringLookupAnswers.itemChangeKind(question, CostMonitoringIntentClassifier.fold(question));
 	}
