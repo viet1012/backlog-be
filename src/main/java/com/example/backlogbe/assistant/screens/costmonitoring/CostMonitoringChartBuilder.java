@@ -59,6 +59,13 @@ public class CostMonitoringChartBuilder {
 			"frame",
 			"forecast_one");
 
+	// Thẻ nói "dự báo / đã vượt bao nhiêu, do đâu": chỉ cho câu hỏi đúng ý đó. Câu khác (giá trị, xu hướng, khi nào vượt, theo
+	// tốc độ hiện tại…) mà gắn thẻ thì FE gập mất câu trả lời thật (test 2026-12-17: 3 câu khác nhau ra cùng 1 thẻ)
+	private static final Set<String> CARD = Set.of(
+			CostMonitoringLookupAnswers.WHY_FRAME,
+			CostMonitoringLookupAnswers.FRAME_STATUS,
+			"forecast_one");
+
 	private static final Set<String> FORECAST = Set.of(
 			"overview",
 			"forecast_all",
@@ -135,14 +142,13 @@ public class CostMonitoringChartBuilder {
 
 	// =========================================================
 	// THẺ TÓM TẮT (1 khung): câu kết luận + chip số chính + thanh ngân sách + cầu nối Fluct → FC → Dự báo
-	// Chỉ intent 1 khung (LINE: vì sao, tình hình, xu hướng, khi nào vượt, dự báo 1 khung…), tháng chưa kết thúc.
+	// Chỉ intent CARD (vì sao vượt, tình hình, dự báo 1 khung), câu trả lời template, tháng chưa kết thúc.
 	// =========================================================
 
 	public AssistantCard buildCard(String intent, String question, Map<String, String> params, String lang) {
 
-		String base = baseIntent(intent);
-
-		if (base == null || !LINE.contains(base)) {
+		// So nguyên intent: "forecast_one_current_rate" không có thẻ (thẻ dùng dự báo chính)
+		if (intent == null || !CARD.contains(intent.trim().toLowerCase(Locale.ROOT))) {
 			return null;
 		}
 
@@ -303,14 +309,12 @@ public class CostMonitoringChartBuilder {
 
 
 	// =========================================================
-	// NGÂN SÁCH MỖI NGÀY (cùng cách tính với CostMonitoringLookupAnswers.remainingBudget, ngày lịch)
+	// NGÂN SÁCH MỖI NGÀY (cùng cách tính với CostMonitoringLookupAnswers.remainingBudget, ngày làm việc)
 	// =========================================================
 
 	private static AssistantChart budgetChart(CostMonitoringSnapshot snapshot, List<Frame> frames, String lang) {
 
-		int remainingDays = snapshot.n() - snapshot.d();
-
-		if (remainingDays <= 0) {
+		if (snapshot.workingDays() - snapshot.workingDaysTo(snapshot.d()) <= 0) {
 			return null;
 		}
 
@@ -326,8 +330,7 @@ public class CostMonitoringChartBuilder {
 				continue;
 			}
 
-			int actDay = snapshot.lastActualDay(fr.chart());
-			int frameDays = actDay > 0 && actDay < snapshot.d() ? snapshot.n() - actDay : remainingDays;
+			int frameDays = CostMonitoringLookupAnswers.remainingWorkingDays(snapshot, fr.chart());
 			double perDay = left <= 0 ? 0 : left / frameDays;
 			Double rate = fr.a().currentRate();
 
@@ -354,8 +357,8 @@ public class CostMonitoringChartBuilder {
 				),
 				null,
 				null,
-				t(lang, "Tối đa / ngày = (FC+Inven − Actual) / ngày lịch còn lại. Đỏ = đang chi vượt mức tối đa.",
-						"Max / day = (FC+Inven − Actual) / calendar days left. Red = spending above the maximum.")
+				t(lang, "Tối đa / ngày = (FC+Inven − Actual) / ngày làm việc còn lại. Đỏ = đang chi vượt mức tối đa.",
+						"Max / day = (FC+Inven − Actual) / working days left. Red = spending above the maximum.")
 		);
 	}
 

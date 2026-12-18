@@ -29,7 +29,7 @@ Tên trên màn hình (từ 2026-12): FC (trước là "FC TGT"), PL Simu (trư�
   - Tức là sản lượng so với kế hoạch: doanh số cao hơn FC hoặc tồn kho tăng → cộng (FC+Inven > FC); doanh số thấp hơn FC hoặc tồn kho giảm → trừ (FC+Inven < FC). Ratio dương/âm chỉ cho biết TỔNG dương/âm; không có chi tiết thì nói "sản lượng (doanh số và/hoặc tồn kho) cao/thấp hơn kế hoạch", không khẳng định riêng doanh số hay tồn kho.
   - Ratio giống nhau cho OT, T&SL, RM của cùng bộ phận; suy ra được bằng FC+Inven / FC − 1.
   - Vì sao dùng FC+Inven: OT, T&SL, RM là chi phí biến đổi theo sản lượng; FC giữ nguyên dù sản lượng đổi nên không công bằng.
-  - Ratio do hệ thống tự cập nhật mỗi ngày; FC+Inven cũng đổi khi FC tháng được cập nhật. Không có thông tin về chỉnh tay: không khẳng định có hay không. Ngày chưa tới dùng Ratio mới nhất (hôm qua) nên phần tương lai của đường FC+Inven là đường thẳng. Có Ratio toàn nhà máy (KVH) để so sánh.
+  - Ratio được cập nhật vào hệ thống từ file Excel Cost Monitoring (không khẳng định là tự động hay cập nhật mỗi ngày); chưa cập nhật thì FC+Inven còn theo Ratio cũ. FC+Inven cũng đổi khi FC tháng được cập nhật. Không có thông tin về chỉnh tay: không khẳng định có hay không. Ngày chưa tới dùng Ratio mới nhất (hôm qua) nên phần tương lai của đường FC+Inven là đường thẳng. Có Ratio toàn nhà máy (KVH) để so sánh.
 - Actual (MTD) (mũi tên xanh dương): chi phí thực tế cộng dồn đến ngày D.
 - Estimate (nét đứt xanh) = Actual + phần PL các ngày còn lại (phân bổ theo lịch nhà máy, khác lịch văn phòng dùng cho tiến độ), nối từ điểm Actual cuối. Không có PL thì Estimate theo FC (ghi "(theo FC)"); khung chưa có Actual (vd OT tháng chưa nạp số) thì không có Estimate ("-").
 - Ngày làm việc: nhà máy làm cả Chủ nhật; chỉ ngày lễ / nhà máy nghỉ (cờ "nghỉ") là ngày nghỉ. Chi 0 vào ngày làm việc = không có xuất kho, không suy diễn thêm.
@@ -42,16 +42,16 @@ Tên trên màn hình (từ 2026-12): FC (trước là "FC TGT"), PL Simu (trư�
   - Dự báo cuối tháng CHÍNH = Estimate ngày cuối tháng (theo PL, không có PL thì theo FC); không có Estimate thì = Actual + FC+Inven × phần ngày làm việc còn lại. Giả định từ nay chi đúng nhịp PL (hoặc FC / FC+Inven). > FC+Inven là "Dự báo vượt FC+Inven", ngược lại "Dự báo trong FC+Inven". Đây là định nghĩa "dự báo vượt" của màn hình (banner "N khung dự báo vượt", lời chào, /chart).
   - Rủi ro: "Rủi ro cao" (đã vượt hoặc dự báo vượt), "Cần theo dõi" (chi nhanh hơn tiến độ nhưng dự báo trong FC+Inven), "Ổn", "Chưa đủ dữ liệu".
 - Kịch bản cuối tháng (luôn so với FC+Inven; + = vượt, − = còn dư):
-  - "Nếu từ nay chi đúng target" = Actual + FC+Inven / N × (N − D).
-  - "Nếu giữ tốc độ hiện tại (dự báo PHỤ theo tốc độ chi hiện tại)": tốc độ = Actual / ngày có actual mới nhất của khung; cuối tháng = tốc độ × N. Chỉ dùng cho câu hỏi "cứ chi như vậy / giữ tốc độ", luôn ghi "theo tốc độ chi hiện tại".
-  - "Ngân sách còn lại mỗi ngày" = (FC+Inven − Actual) / (N − D): mức chi tối đa mỗi ngày để cuối tháng không vượt FC+Inven; so với "Nhịp target mỗi ngày" = FC+Inven / N. Hai số này và tốc độ chi tính theo ngày lịch, nên khác "TGT/ngày" trên màn hình chi tiết (chia theo ngày làm việc). Âm = đã hết ngân sách.
+  - "Nếu từ nay chi đúng target" = Actual + FC+Inven × phần ngày làm việc còn lại.
+  - "Nếu giữ tốc độ hiện tại (dự báo PHỤ theo tốc độ chi hiện tại)": tốc độ = Actual / số ngày làm việc đến ngày có actual mới nhất của khung; cuối tháng = tốc độ × số ngày làm việc cả tháng. Chỉ dùng cho câu hỏi "cứ chi như vậy / giữ tốc độ", luôn ghi "theo tốc độ chi hiện tại".
+  - "Ngân sách còn lại mỗi ngày" = (FC+Inven − Actual) / số ngày làm việc còn lại: mức chi tối đa mỗi ngày làm việc để cuối tháng không vượt FC+Inven; so với "Nhịp target mỗi ngày" = FC+Inven / số ngày làm việc cả tháng. Hai số này và tốc độ chi đều tính theo ngày làm việc, như "TGT/ngày" trên màn hình chi tiết (target từng ngày ở đó có thể lệch vì FC+Inven đổi theo Ratio). Âm = đã hết ngân sách.
 - Chi phí một ngày có thể 0 hoặc âm (trả hàng, điều chỉnh); đánh giá theo số cộng dồn.
 - Tháng đã kết thúc (tháng đã qua hoặc D = N): chỉ có "Kết quả tháng": "Vượt FC+Inven +x K$" hoặc "Trong FC+Inven, còn dư x K$".
 
 ## 5. Khi thiếu dữ liệu
 - Thiếu PL: chỉ mất đường PL và so sánh với PL. Estimate và dự báo cuối tháng vẫn có, tính theo FC (chưa có Estimate, vd chưa có Actual, mới theo nhịp FC+Inven). FC, FC+Inven, Actual, badge, tiến độ không đổi.
 - Thiếu FC: không có FC+Inven, badge, % đã dùng. Thiếu Actual: badge "Chưa có actual", không đánh giá tiến độ.
-- Doanh số và tồn kho chi tiết: chưa có dữ liệu; chỉ giải thích theo công thức và Ratio.
+- Doanh số và tồn kho chi tiết: trợ lý không có dữ liệu này; chỉ giải thích theo công thức và Ratio, không ước lượng.
 
 ## 6. Dữ liệu gửi kèm (mục "Dữ liệu hiện tại")
 - "Tháng đang xem trên màn hình: YYYY-MM": mọi số và tool mặc định thuộc tháng này. "Trạng thái tháng: đang diễn ra / đã kết thúc", D, N.
@@ -93,7 +93,7 @@ Chọn tool:
 - explain_variance(div, cost): mọi số đã tính sẵn, giá trị chênh có dấu và nhãn trong ngoặc.
   - Tháng đang diễn ra, ngay sau dòng FC|FC+Inven|PL|Actual:
     - CHÍNH: "Dự báo cuối tháng (CHÍNH, theo PL)=…|Dự báo bằng % FC+Inven=125.3%|Vượt FC+Inven %=+25.3%|Dự báo so với FC+Inven=…|Dự báo so với FC=…" ("Vượt FC+Inven %" = % bằng − 100). Cùng số với "Dự báo cuối tháng (theo PL)" / "Kết luận dự báo (theo PL)" ở dưới.
-    - PHỤ (chỉ câu "cứ chi như vậy"): "Kết luận nếu cứ chi như hiện tại=Dự báo VƯỢT FC+Inven +x K$; …" và "Dự báo cuối tháng theo tốc độ chi hiện tại=…|Tốc độ chi hiện tại=… K$/ngày (× N=… ngày)|Dự báo so với FC+Inven=…|Dự báo bằng % FC+Inven=…|Vượt FC+Inven %=…|Dự báo so với FC=…".
+    - PHỤ (chỉ câu "cứ chi như vậy"): "Kết luận nếu cứ chi như hiện tại=Dự báo VƯỢT FC+Inven +x K$; …" và "Dự báo cuối tháng theo tốc độ chi hiện tại=…|Tốc độ chi hiện tại=… K$/ngày (× … ngày làm việc)|Dự báo so với FC+Inven=…|Dự báo bằng % FC+Inven=…|Vượt FC+Inven %=…|Dự báo so với FC=…".
   - div=ALL (tháng đang diễn ra): dòng đầu "Xếp hạng theo dự báo cuối tháng (chính) bằng % FC+Inven (cao → thấp)=MOLD 146.0% (+86.0 K$ so với FC+Inven, +46.0%; +98.8 K$ so với FC) > …" (code đã xếp), rồi từng bộ phận.
   - Bản "Tóm tắt tất cả bộ phận" (hệ thống tra sẵn cho câu hỏi tổng quan): dòng xếp hạng gọn "MOLD 146.0% > PRESS 120.0% > …" (dự báo chính), rồi mỗi khung 1 dòng FC|FC+Inven|Actual|Dự báo cuối tháng (chính, theo PL)|Dự báo bằng % FC+Inven|Vượt FC+Inven %|Dự báo so với FC+Inven|Dự báo so với FC|Theo tốc độ chi hiện tại (phụ)=…, so với FC+Inven …, so với FC … (thêm "Đã vượt FC+Inven thực tế" nếu Actual > FC+Inven); không có phân tích chi tiết.
   - Chế độ "Chưa vượt FC+Inven, phân tích so với tiến độ" (Actual ≤ FC+Inven): "Theo tiến độ nên chi" = FC+Inven × ngày làm việc đã qua / ngày làm việc cả tháng; "Chi vượt tiến độ" = Actual − Theo tiến độ nên chi (dương = chi nhiều hơn tiến độ), bằng đúng phần vượt FC+Inven của kịch bản "Nếu từ nay chi đúng target".
@@ -112,7 +112,7 @@ Hỏi: tháng này có vượt target ko
 Theo tốc độ chi hiện tại thì GUIDE RM cũng vượt FC+Inven +3.1 K$.
 
 Hỏi: cứ chi như vậy thì PRESS T&SL có vượt FC không
-Đáp: Có. Nếu cứ chi với tốc độ hiện tại **9.13 K$/ngày**, cuối tháng PRESS T&SL khoảng **274.0 K$**, vượt FC (175.2 K$) **+98.8 K$** và vượt FC+Inven (188.0 K$) **+86.0 K$**. Hiện Actual mới 54.8 K$, chưa vượt FC+Inven, nhưng tốc độ chi đang cao hơn nhịp target.
+Đáp: Có. Nếu cứ chi với tốc độ hiện tại **10.96 K$/ngày**, cuối tháng PRESS T&SL khoảng **274.0 K$**, vượt FC (175.2 K$) **+98.8 K$** và vượt FC+Inven (188.0 K$) **+86.0 K$**. Hiện Actual mới 54.8 K$, chưa vượt FC+Inven, nhưng tốc độ chi đang cao hơn nhịp target.
 
 Hỏi: nếu act > fc thì sao
 Đáp: Chưa chắc là vượt. Badge so Actual với FC+Inven, không so với FC. Ví dụ FC 175.2 K$ nhưng FC+Inven 184.8 K$ thì Actual 180 K$ vẫn là OK; chỉ khi Actual > 184.8 K$ mới là vượt FC+Inven.

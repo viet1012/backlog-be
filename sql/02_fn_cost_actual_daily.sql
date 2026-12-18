@@ -47,16 +47,22 @@ TslP AS (
     FROM Tsl
     GROUP BY D
 ),
-/* Tỷ lệ phân bổ chi phí chung (TTL!F2:J4) — đang hardcode trong Excel, sửa khi Excel đổi */
+/* Tỷ lệ phân bổ chi phí chung (TTL!F2:J4) theo ngày hiệu lực; phần của MO = 1 - PR - GU.
+   Khi Excel đổi tỷ lệ: sửa ToD của dòng cuối, thêm 1 dòng mới bắt đầu ngay ngày sau đó (không sửa dòng cũ -> số các
+   tháng trước giữ nguyên). Các khoảng ngày phải liền nhau, không chồng nhau. */
 R AS (
-    SELECT 0.761231348566323 + 0.00141591062565421 AS HT2_PR, 0.0   AS HT2_GU,   -- HT2  (Press + FA / Guide)
-           0.472609520853777                       AS F2_PR,  0.283 AS F2_GU,    -- F2
-           0.0                                     AS HTG_PR, 1.0   AS HTG_GU    -- HT-G
+    SELECT x.FromD, x.ToD, x.HT2_PR, x.HT2_GU, x.F2_PR, x.F2_GU, x.HTG_PR, x.HTG_GU
+    FROM (VALUES
+        --  FromD                       ToD                         HT2_PR (Press + FA)                          HT2_GU  F2_PR                  F2_GU                 HTG_PR  HTG_GU
+        (CAST('19000101' AS DATE), CAST('20261130' AS DATE), 0.761231348566323E0 + 0.00141591062565421E0, 0.0E0, 0.472609520853777E0,   0.283E0,              0.0E0, 1.0E0),
+        -- "KVH Cost Monitoring.xlsb" 2026-12-17 (file 2026-11-16 còn tỷ lệ cũ); ngày bắt đầu 01/12/2026 cần xác nhận
+        (CAST('20261201' AS DATE), CAST('99991231' AS DATE), 0.6297886920915379E0,                        0.0E0, 0.44239887611249773E0, 0.3203699858926441E0, 0.0E0, 1.0E0)
+    ) x (FromD, ToD, HT2_PR, HT2_GU, F2_PR, F2_GU, HTG_PR, HTG_GU)
 ),
 TslDiv AS (                                  -- 1 lần đọc TslP (trước: UNION ALL 3 lần -> CostTool scan 3 lần)
     SELECT p.D, v.Div, v.Amt
     FROM TslP p
-    CROSS JOIN R r
+    JOIN R r ON p.D BETWEEN r.FromD AND r.ToD
     CROSS APPLY (VALUES
         (N'PR',    (p.PR + p.HT2 * r.HT2_PR + p.F2 * r.F2_PR + p.HTG * r.HTG_PR) / 1000),
         (N'MO',    (p.MO + p.HT2 * (1 - r.HT2_PR - r.HT2_GU) + p.F2 * (1 - r.F2_PR - r.F2_GU)

@@ -20,6 +20,7 @@ import java.util.Map;
 //   resources/assistant/screens/{screenKey}/rules.md       quy tắc riêng màn hình (nối sau quy tắc chung)
 //   resources/assistant/screens/{screenKey}/codes.json     mã nội bộ -> nhãn vi/en (hậu xử lý câu trả lời)
 //   resources/assistant/screens/{screenKey}/suggestions.json  câu gợi ý (tĩnh / động)
+//   resources/assistant/screens/{screenKey}/glossary-ja.json  từ tiếng Nhật -> từ khóa tiếng Anh (JapaneseQuestionNormalizer)
 //   resources/assistant/screens/{screenKey}/eval.json      bộ câu hỏi kiểm tra (profile dev)
 // Lõi (core) không chứa từ khóa nghiệp vụ: mọi thứ riêng màn hình đi qua interface này.
 // =========================================================
@@ -84,7 +85,8 @@ public interface ScreenModule {
 		return List.of();
 	}
 
-	// Thẻ tóm tắt đầu câu trả lời (cùng điều kiện gọi với answerCharts). null = không có (mặc định).
+	// Thẻ tóm tắt đầu câu trả lời (như answerCharts, thêm điều kiện: câu trả lời là template). null = không có (mặc định).
+	// FE gập phần chữ dưới thẻ -> chỉ trả thẻ khi thẻ trả lời ĐÚNG câu hỏi.
 	default com.example.backlogbe.assistant.core.api.dto.AssistantCard answerCard(
 			String intent, String question, Map<String, String> params, String lang) {
 		return null;

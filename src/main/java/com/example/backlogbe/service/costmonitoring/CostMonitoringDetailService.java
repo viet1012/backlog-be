@@ -129,7 +129,7 @@ public class CostMonitoringDetailService {
 		CostMonitoringAssessment assessment = chart != null ? CostMonitoringAssessment.of(snapshot, chart) : null;
 
 		// Cùng thứ tự tính như khi truyền thẳng vào constructor (kpi -> daily -> transactions)
-		Kpi kpi = buildKpi(chart, assessment, div, actDay, ratios);
+		Kpi kpi = buildKpi(chart, assessment, div, snapshot.workingDaysTo(actDay), ratios);
 		List<Daily> daily = buildDaily(chart, asOf, div, ratios);
 		TransactionPage transactions = buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize);
 
@@ -175,7 +175,7 @@ public class CostMonitoringDetailService {
 			CostChartDto chart,
 			CostMonitoringAssessment a,
 			String div,
-			int actDay,
+			int workDaysElapsed,
 			TreeMap<LocalDate, DailyRatio> ratios
 	) {
 
@@ -196,7 +196,7 @@ public class CostMonitoringDetailService {
 			projectedEom = null;
 		} else if (a.closed()) {
 			// Tháng đã kết thúc: không còn dự báo, cuối tháng = Actual cả tháng
-			currentRate = actDay > 0 ? CmText.r2(act / actDay) : null;
+			currentRate = workDaysElapsed > 0 ? CmText.r2(CmText.r1(act) / workDaysElapsed) : null;
 			projectedEom = CmText.r1(act);
 		} else {
 			currentRate = CmText.r2(a.currentRate());
@@ -775,8 +775,10 @@ public class CostMonitoringDetailService {
 	 *     FC+Inven(d) = FC × (1 + Ratio của ngày d) cho ngày ≤ asOf (fluctByDate, từ chart tháng);
 	 *     ngày sau asOf / thiếu số -> FC+Inven mới nhất (kpi.fluct)
 	 *   TGT/day(d)        = New TGT lũy kế(d) − New TGT lũy kế(d − 1)
-	 * -> ngày đã qua lên xuống theo Ratio từng ngày (ngày nghỉ ≈ 0, có thể âm khi Ratio giảm),
-	 *    ngày tương lai = FC+Inven mới nhất / tổng ngày làm việc (đều nhau).
+	 * -> ngày đã qua lên xuống theo Ratio từng ngày (ngày nghỉ ≈ 0, có thể âm khi Ratio giảm).
+	 * Ngày SAU asOf (còn lại): TGT/day = (FC+Inven − Act MTD) / số ngày làm việc còn lại (≥ 0), ngày nghỉ 0
+	 *   -> chi đúng TGT/day thì cuối tháng chạm đúng FC+Inven (điểm cuối đường FC+Inven lũy kế); đã chi lố thì
+	 *      TGT/day thấp hơn nhịp chuẩn. Chưa có actual -> FC+Inven / tổng ngày làm việc như cũ.
 	 * FC lũy kế(d) = FC × ngày làm việc tới d / tổng ngày làm việc.
 	 */
 	static CostDetailResponse.Pace buildPace(
@@ -793,6 +795,20 @@ public class CostMonitoringDetailService {
 
 		Double fc = kpi != null ? kpi.fc() : null;
 		Double fluct = kpi != null ? kpi.fluct() : null;
+		Double act = kpi != null ? kpi.actMtd() : null;
+
+		// Ngày còn lại: phần FC+Inven chưa dùng chia đều cho ngày làm việc sau asOf
+		int remaining = 0;
+		if (asOf != null) {
+			for (LocalDate date = asOf.plusDays(1); !date.isAfter(ym.atEndOfMonth()); date = date.plusDays(1)) {
+				if (!off.contains(date)) {
+					remaining++;
+				}
+			}
+		}
+		Double remainingPerDay = fluct != null && act != null && remaining > 0
+				? Math.max(0, fluct - act) / remaining
+				: null;
 
 		List<CostDetailResponse.PaceDay> paceDays = new ArrayList<>(days);
 		int elapsed = 0;
@@ -817,6 +833,8 @@ public class CostMonitoringDetailService {
 			if (past) {
 				elapsed = workingSoFar;
 				fluctMtd = fluctCum;
+			} else if (remainingPerDay != null) {
+				dayTarget = working ? remainingPerDay : 0.0;
 			}
 
 			paceDays.add(new CostDetailResponse.PaceDay(
@@ -833,7 +851,6 @@ public class CostMonitoringDetailService {
 			fluctMtd = share(fluct, 0, workingDays);
 		}
 		fluctMtd = fluctMtd == null ? null : r2(fluctMtd);
-		Double act = kpi != null ? kpi.actMtd() : null;
 		Double pct = act != null && fluctMtd != null && fluctMtd > 0 ? CmText.r1(act / fluctMtd * 100) : null;
 
 		return new CostDetailResponse.Pace(workingDays, elapsed, fcMtd, fluctMtd, pct, paceDays);

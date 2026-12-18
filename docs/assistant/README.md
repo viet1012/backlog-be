@@ -208,7 +208,8 @@ src/main/java/com/example/backlogbe/assistant/
 src/main/resources/assistant/
 ├── core/common.md                 kiến thức chung, nối vào system prompt
 └── screens/
-    ├── <screenKey>/               vd cost-monitoring/: knowledge.md, rules.md, codes.json, suggestions.json, eval.json
+    ├── <screenKey>/               vd cost-monitoring/: knowledge.md, rules.md, codes.json, suggestions.json, eval.json,
+    │                              glossary-ja.json (không bắt buộc: từ tiếng Nhật → từ khóa tiếng Anh)
     └── _template/                 mẫu + README.md mô tả từng file (không bao giờ được đọc khi chạy)
 ```
 
@@ -325,7 +326,7 @@ D = ngày dữ liệu hiện tại, N = số ngày trong tháng.
 - **Badge** = Actual / Fluct × 100 ("OK x%" / "Vượt x%"). **Tiến độ chuẩn** = ngày làm việc đã qua / ngày làm việc cả tháng × 100
   (`CostMonitoringSnapshot.elapsedShare`, `WD_Office`, cùng cách tính "FC+Inven MTD" của `/detail`; không đọc được lịch → theo ngày lịch).
   "Theo tiến độ nên chi" = Fluct mới nhất × tiến độ chuẩn; khung có Actual trễ hơn ngày D có thể lệch nhẹ với màn hình (màn hình lấy Fluct của
-  chính ngày đó). Tốc độ chi, ngân sách / ngày, nhịp target / ngày vẫn theo ngày lịch.
+  chính ngày đó). Tốc độ chi, ngân sách / ngày, nhịp target / ngày cũng theo ngày làm việc (từ 2026-12-17).
 - **% đã dùng hiển thị 1 chữ số** (`usedPct()`) tính từ Actual và Fluct đã làm tròn (43.6 / 77.0 = 56.6%); badge, tiến độ, quy tắc
   vượt vẫn theo số gốc (`pct()`).
 - **Gần hết FC+Inven** (`nearlyUsedUp()`): chưa vượt, đã dùng ≥ 90% và đang chi nhanh hơn tiến độ. Ngưỡng 90% (người dùng xác nhận 2026-12-16) ở
@@ -335,10 +336,10 @@ D = ngày dữ liệu hiện tại, N = số ngày trong tháng.
 - **Rủi ro**: HIGH khi đã vượt hoặc dự báo vượt; WATCH khi chi nhanh hơn tiến độ (> 3 điểm %) nhưng dự báo trong Fluct; còn lại OK.
 - **Kịch bản cuối tháng**:
   "Nếu từ nay chi đúng target" = Actual + Fluct × phần ngày làm việc còn lại;
-  "Nếu giữ tốc độ hiện tại" = **projectedEom** (dự báo cuối tháng theo tốc độ chi hiện tại) = Actual / Dk × N,
+  "Nếu giữ tốc độ hiện tại" = **projectedEom** (dự báo cuối tháng theo tốc độ chi hiện tại) = Actual / ngày làm việc đến Dk × ngày làm việc cả tháng,
   Dk = ngày có actual mới nhất của chính khung (RM thường trễ T&SL 1 ngày); **projectedOver** = projectedEom − Fluct
   (thêm projectedEom − FC). Câu hỏi "cứ chi như vậy / dự báo / cuối tháng" trả lời theo số này (rules.md);
-  "Ngân sách còn lại mỗi ngày" = (Fluct − Actual) / (N − D); "Nhịp target mỗi ngày" = Fluct / N.
+  "Ngân sách còn lại mỗi ngày" = (Fluct − Actual) / ngày làm việc còn lại; "Nhịp target mỗi ngày" = Fluct / ngày làm việc cả tháng.
 - Tháng đã kết thúc: không tính tiến độ / dự báo / kịch bản; thay bằng "Kết quả tháng" = Actual − Fluct.
 - Mọi phần chênh hiển thị tính từ số đã làm tròn 1 chữ số (K$), để khớp phép trừ người dùng tự làm trên màn hình.
 
@@ -394,7 +395,7 @@ gộp khoảng trắng: "bô phận" = "bộ phận" = "bo phan"), từ khóa vi
 | | Field | Cách tính | Dùng khi |
 |---|---|---|---|
 | CHÍNH | `estimateEom`, `estimateOver`, `estimateOverFc`, `estimatePctOfFluct`, `estimateOverPct`, `estimateBase` | PL Estimate (`estMonthEnd`); không có PL thì Act + Fluct / N × (N − D) (= `forecast`) | Mọi câu dự báo / bất thường / xếp hạng; banner, greeting, `/chart` `status` |
-| PHỤ | `projectedEom`, `projectedOver`, `projectedOverFc`, `projectedPctOfFluct`, `projectedOverPct` | Tốc độ chi hiện tại: Act / ngày có actual × N | Chỉ câu "cứ chi như vậy / giữ tốc độ" (`Plan.atCurrentRate`), luôn ghi "theo tốc độ chi hiện tại" |
+| PHỤ | `projectedEom`, `projectedOver`, `projectedOverFc`, `projectedPctOfFluct`, `projectedOverPct` | Tốc độ chi hiện tại: Act / ngày làm việc đã qua × ngày làm việc cả tháng | Chỉ câu "cứ chi như vậy / giữ tốc độ" (`Plan.atCurrentRate`), luôn ghi "theo tốc độ chi hiện tại" |
 
 Trạng thái chính (`CostChartForecasts.status`): `OVER` (Act > Fluct) → `WILL_EXCEED` (estimate > Fluct) → `WITHIN` / `NO_DATA`.
 `projectionsDisagree()`: 2 cách trái chiều so với Fluct → context / KẾT LUẬN thêm ghi chú "theo tốc độ chi hiện tại thì …".
@@ -464,12 +465,14 @@ phận nêu trong câu (hoặc cả 3) × loại chi phí nêu trong câu (hoặ
 | `top_detail` | máy / cost center / Category ("loại vật tư", "nhóm vật tư") + "nhất / top / lớn / nhiều / tốn…"; không hỏi theo ngày. "máy" nhận theo câu có dấu (không nhầm "mấy") hoặc "máy nào / top máy / machine" | Mỗi khung xếp riêng (không cộng T&SL với RM): 1 khung → top 5; 2–3 khung → top 3 mỗi khung; nhiều hơn → top 1 mỗi khung. Máy chỉ T&SL (RM không ghi Machine; hỏi máy của RM → báo không có dữ liệu). Category = tổng thật theo Category (`sumByCategory`), không cộng từ top vật tư. Audit `intentMatch` có `dim=machine\|cost_center\|category` |
 | `top_item` | vật tư + "nhất / top / lớn / chính / mắc / đắt…"; không hỏi máy / cost center / Category / theo ngày | 1 khung → top 5 vật tư; nhiều khung → vật tư lớn nhất mỗi khung + vật tư lớn nhất chung. "mắc / đắt / expensive": thêm số lượng + đơn giá TB = tổng chi / số lượng, ghi rõ xếp theo tổng chi |
 | `top_day` | "ngày nào / hôm nào" + "nhiều / cao / lớn nhất"; không hỏi vật tư / máy… | Ngày chi lớn nhất (+ 2 ngày kế tiếp nếu 1 khung), % Actual đến nay |
-| `remaining_budget` | "còn lại / tối đa / được chi / ngân sách" + "mỗi ngày / 1 ngày / per day" | (Fluct − Actual) / ngày lịch còn lại (N − D) và / ngày nhà máy làm việc còn lại (Σ `WD_All` từ D + 1), so với tốc độ chi hiện tại → "cần giảm X%". Tháng đã kết thúc → không áp dụng |
+| `remaining_budget` | "còn lại / tối đa / được chi / ngân sách" + "mỗi ngày / 1 ngày / per day" | (Fluct − Actual) / ngày làm việc còn lại của khung (`WD_Office`), so với tốc độ chi hiện tại → "cần giảm X%". Tháng đã kết thúc → không áp dụng |
 | `anomaly_today` | "bất thường / đột biến / spike" + "hôm nay / hôm qua / mới nhất / gần nhất / today / latest" | Ngày có dữ liệu mới nhất; mỗi khung: ngày có chi gần nhất so với TB các ngày có chi khác (đột biến: ≥ 2 lần và ≥ 1.0 K$) + khoản ≥ 10% Actual trong ngày đó. Ghép thêm template tổng quan tháng dạng gọn (`compactOverview`: câu tóm tắt + nhóm đầu + footer) → intent `overview+anomaly_today` |
 
 | `when_exceed_fc` | "khi nào / bao giờ" + "vượt" + FC (không nhắc Fluct / PL / BP) | Ngày đầu tiên Estimate (MTD) > FC tháng (FC cố định, khác mốc Fluct), kèm mốc Fluct để đối chiếu |
 | `week_compare` | "tuần trước" + "so với / tốc độ / nhanh / chậm" | K$ / ngày làm việc (WD_All; không có lịch → ngày lịch) tuần này so với tuần trước, ghi rõ tuần này chưa đủ ngày |
 | `trend` (nhiều khung) | xu hướng 2–3 khung | Ghép template xu hướng từng khung, 1 footer |
+| `daily_target` | target / tgt / FC+Inven + "mỗi ngày / trên ngày / daily / per day" | FC+Inven (và FC) / số ngày làm việc (`WD_Office`), so với thực chi trung bình mỗi ngày làm việc |
+| `forecast_bases` | nhắc cả PL và "tốc độ hiện tại / current pace" | Cuối tháng theo PL, theo tốc độ chi hiện tại và chênh lệch |
 
 `remaining_budget` còn nhận "phải giảm chi bao nhiêu" và ghi cả K$/ngày cần giảm (`(tốc độ − ngân sách/ngày)` từ số làm
 tròn 2 chữ số) và %. Template dự báo 1 bộ phận (`FORECAST_ONE`) thêm dòng "Thực tế: chưa vượt (Actual / Fluct); dự kiến
@@ -683,7 +686,7 @@ Validate + đếm dòng trước khi stream (lỗi → 400 JSON); quá 50 000 d�
 ```
 
 - Giới hạn: câu hỏi ≤ 2000 ký tự; `history` giữ 6 lượt cuối, mỗi lượt ≤ 4000 ký tự; ≤ 20 params, mỗi giá trị ≤ 100 ký tự;
-  `screenKey` dạng `^[a-z0-9-]{1,50}$`; `lang` = `vi` | `en`.
+  `screenKey` dạng `^[a-z0-9-]{1,50}$`; `lang` = `vi` | `en` | `ja`. Câu hỏi rõ ràng bằng tiếng Anh / Nhật được trả lời bằng ngôn ngữ đó dù `lang` khác (`PromptGuard.effectiveLang`).
 - `sources`: tool đã gọi thành công, không trùng (khác `month` = phần tử khác), theo thứ tự gọi (pre-fetch trước).
 - `answeredMonth`: chỉ có khi câu trả lời dùng dữ liệu tháng khác tháng đang xem.
 - `suggestions`: câu hỏi gợi ý tiếp theo (cùng shape `/suggestions`); hiện chỉ có ở câu trả lời template
@@ -928,9 +931,12 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 - `get_top_items` / câu trả lời tra cứu chỉ tính cost center trực tiếp, chưa gồm chi phí chung phân bổ.
 - `compare` vẫn qua LLM dù khối KẾT LUẬN đã tính sẵn đủ: audit 2026-11-10 model không chép "Khung tốt hơn = tương đương"
   và tự tính sai tỷ lệ ("≈ 129% so với MOLD" thay vì gấp ~2.3 lần). Đề xuất: template cho `compare` (chưa làm).
-- Câu hỏi tiếng Anh nhưng `lang = vi` → trả lời tiếng Việt (chưa tự nhận diện ngôn ngữ câu hỏi).
-- `remaining_budget` chia cho N − D (D = ngày actual mới nhất chung), RM có actual trễ 1 ngày nên số ngày còn lại của RM
-  thực tế nhiều hơn 1 (cùng cách tính với `CostMonitoringAssessment.remainingPerDay` / `explain_variance`).
+- Tiếng Nhật: context, tool, kết luận, chart và câu gợi ý dùng bản tiếng Anh; chỉ câu trả lời là tiếng Nhật, nên câu nào cũng qua LLM
+  (kể cả câu có template) và tốn token. `JapaneseQuestionNormalizer` tạo bản từ khóa để nhận diện tháng / loại câu hỏi (ngày kiểu Nhật
+  `12/1` = 1 tháng 12); LLM và audit nhận câu gốc. Từ nghiệp vụ mới: thêm vào `glossary-ja.json` của màn hình. LLM lỗi mà có template →
+  trả bản tiếng Anh kèm 1 dòng báo. Chưa chạy thử với dữ liệu thật (2026-12-17).
+- Câu tiếng Anh rất ngắn, không có từ nào trong `PromptGuard.ENGLISH_WORDS` / `ENGLISH_STRONG` ("PRESS T&SL top 3") → theo `lang` FE gửi.
+- Số ngày làm việc còn lại theo `WD_Office` (tốc độ, ngân sách / ngày) khác lịch nhà máy `WD_All` (Estimate, `remaining_days`, `week_compare`).
 - **"Dự báo vượt" đã thống nhất ở BE** (2026-11-09): định nghĩa chính = PL Estimate (không PL thì Act + Fluct / N × (N − D));
   trợ lý, `/chart` (`forecast.status`) và greeting `/suggestions` cùng dùng `CostChartForecasts.status`. Tốc độ chi hiện tại
   chỉ là dự báo phụ cho câu "cứ chi như vậy". Còn lại:
@@ -1036,3 +1042,9 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 | 2026-12-16 | Cost Monitoring: (1) tiến độ của trợ lý tính theo **ngày làm việc** (`WD_Office`) như màn hình chi tiết (PRESS T&SL đến 15/12: 161.7 × 13/27 = 77.9, trước 78.2 theo ngày lịch) – áp dụng cho tiến độ, chi vượt tiến độ, kịch bản "chi đúng target", dự báo dự phòng theo Fluct, `get_daily_series`, điểm chênh của gợi ý "cần theo dõi", đường nhịp / ngày của chart chi từng ngày. `CostMonitoringSnapshotLoader` đọc thêm lịch khi nạp snapshot. (2) `why_day` tách tổng ngày = chi phí trực tiếp + phân bổ, điều chỉnh. (3) Ngưỡng "gần hết FC+Inven" 90% đã xác nhận. Chưa chạy eval. |
 | 2026-12-16 | "Theo tiến độ nên chi" (`CostMonitoringAssessment.paceTarget`) tính từ Fluct / FC đã làm tròn 1 chữ số: trước đó dùng số gốc nên ghi "161.7 × 13/27 = 77.8", lệch 0.1 so với màn hình (77.9). Kịch bản "từ nay chi đúng target" tính theo cùng số này. |
 | 2026-12-16 | Cost Monitoring – sau khi chấm 5 câu qua Claude: (1) câu "so với tháng trước, nguyên nhân": khối KẾT LUẬN kèm top 3 Category / vật tư tăng và giảm (`ExplainVarianceTool.samePeriodChanges`); trước đó chỉ lấy từ `explain_variance`, bị cắt ở 3000 ký tự nên mất phần "giảm mạnh nhất". (2) "… có nên lo không" (1 bộ phận, câu dự báo): mở đầu bằng mức rủi ro tính sẵn (`worryInstruction`), không đẩy lại "do người quản lý quyết định". (3) Dự báo ghi "phân bổ PL Simu theo lịch nhà máy" (`WD_All`) thay "ngày làm việc còn lại", tránh lẫn với lịch văn phòng của tiến độ. Chưa chạy eval. |
+| 2026-12-17 | Trả lời tiếng Nhật (`lang = ja` hoặc câu hỏi có chữ Nhật): `JapaneseQuestionNormalizer` + `glossary-ja.json` của màn hình đổi câu hỏi thành từ khóa để nhận diện; template đưa cho LLM dịch (`PromptBuilder.precomputedAnswer`), số vẫn do code tính; `PromptGuard` có mẫu chặn và câu từ chối tiếng Nhật. Câu tiếng Anh ngắn ("PRESS T&SL forecast?") được nhận là tiếng Anh (`ENGLISH_STRONG`). Chưa chạy eval |
+| 2026-12-17 | Cost Monitoring – 3 câu khác nhau ("TGT trên ngày là bao nhiêu", "how much is daily target", "difference of act month-end by PL and at current pace") đều ra thẻ "dự báo vượt", câu trả lời thật bị FE gập dưới thẻ. Thẻ nay chỉ kèm template `why_frame`, `frame_status`, `forecast_one` (`CostMonitoringChartBuilder.CARD`), không kèm câu LLM trả lời; thêm template `daily_target`, `forecast_bases`; câu có "khác nhau / chênh lệch / difference" không dùng template dự báo; "at current pace" không còn bị hiểu là hỏi xu hướng |
+| 2026-12-17 | Cost Monitoring – sau khi chấm 5 câu: (1) "T&S" (gõ thiếu) nhận là T&SL; (2) "MOLD T&SL over 100% why" (1 khung) trả nguyên nhân (`why_frame`, câu đầu có thêm % FC+Inven dự báo) thay vì `badge_explain`; hỏi cách hiển thị ("vì sao ghi OK 44%") vẫn là `badge_explain`; (3) bỏ chữ "Actual" lặp trong `badge_explain` bản tiếng Anh; (4) `forecast_bases` không ghi phép tính từ số đã làm tròn (lệch 0.1 so với kết quả) |
+| 2026-12-17 | Cost Monitoring: mọi số **mỗi ngày** đổi từ ngày lịch sang **ngày làm việc** (`WD_Office`), theo yêu cầu người dùng, cả trợ lý và API màn hình: tốc độ chi (`currentRate`), dự báo theo tốc độ hiện tại (`projected*`), ngân sách còn lại / ngày, nhịp target / ngày. Vd PRESS T&SL đến 16/12: 103.1 / 14 = 7.36 K$/ngày (trước 6.44), cuối tháng 198.8 (trước 199.7), tối đa 58.7 / 13 = 4.52 (trước 3.91), target 5.99 (trước 5.22). Dự báo chính theo PL và trạng thái vượt / không vượt không đổi |
+| 2026-12-17 | Cost Monitoring – đối chiếu với Excel "KVH Cost Monitoring.xlsb" (đến 16/12): Actual T&SL lệch do Excel đổi tỷ lệ phân bổ chi phí chung. `fn_CostActualDaily` (`sql/02_fn_cost_actual_daily.sql`) dùng tỷ lệ theo ngày hiệu lực: tỷ lệ mới từ 01/12/2026 (cần xác nhận), các tháng trước giữ nguyên. PRESS / MOLD / GUIDE T&SL 103.1 / 46.1 / 40.1 → 101.3 / 47.3 / 40.6 (tính từ file Excel; **cần chạy lại file SQL**). Không đổi Java. |
+| 2026-12-17 | Cost Monitoring – `knowledge.md`: sửa câu "Ratio do hệ thống tự cập nhật mỗi ngày" (Ratio do macro của file Excel ghi vào `F2_Working_Date`). Quyết định của người dùng: **không đưa doanh số / tồn kho chi tiết vào trợ lý** (chỉ dùng Ratio). |

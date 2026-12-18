@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 // (KHÔNG mặc định overview).
 //
 // certain() – được phép trả lời bằng template:
-//   có intent chính, không có từ khóa không chắc chắn (danh gia, so sanh, tot, nen, tai sao, vi sao;
+//   có intent chính, không có từ khóa không chắc chắn (danh gia, so sanh, tot, nen, tai sao, vi sao, khac nhau, chenh lech…;
 //   khi nao / bao gio / luc nao / when CHỈ khi đi kèm vuot / over / exceed),
 //   và chỉ khớp 1 intent cụ thể trong WHY / COMPARE / RANKING / FORECAST.
 //   OVERVIEW không tính là "khớp thêm": "bất thường nhất" = xếp hạng theo mức bất thường, "có gì bất thường, cuối
@@ -82,7 +82,9 @@ final class CostMonitoringIntentClassifier {
 
 	// Có các từ này -> không dùng template (đi LLM)
 	private static final List<String> UNCERTAIN = List.of(
-			"danh gia", "so sanh", "tot", "nen", "tai sao", "vi sao"
+			"danh gia", "so sanh", "tot", "nen", "tai sao", "vi sao",
+			// Hỏi chênh giữa 2 số: template dự báo chỉ có 1 số (test 2026-12-17 "what is difference of … by PL and at current pace")
+			"khac nhau", "khac gi", "khac biet", "chenh lech", "difference", "different", "differ"
 	);
 
 	// Hỏi NGÀY dự kiến vượt: từ hỏi thời điểm (WHEN) + từ vượt (EXCEED) cùng có mặt -> không dùng template

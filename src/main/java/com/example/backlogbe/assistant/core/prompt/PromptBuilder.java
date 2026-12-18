@@ -43,6 +43,13 @@ public class PromptBuilder {
 
 	public static final String LANG_VI = "vi";
 	public static final String LANG_EN = "en";
+	// Chỉ là ngôn ngữ TRẢ LỜI: context, tool, kết luận tính sẵn không có bản Nhật -> dùng nhãn "en" (dataLang)
+	public static final String LANG_JA = "ja";
+
+	// Ngôn ngữ của nhãn dữ liệu ("vi" | "en") theo ngôn ngữ trả lời
+	public static String dataLang(String lang) {
+		return LANG_JA.equals(lang) ? LANG_EN : lang;
+	}
 
 	private static final String COMMON_PATH = "assistant/core/common.md";
 	private static final String SCREEN_PATH = "assistant/screens/%s/%s";
@@ -55,9 +62,19 @@ public class PromptBuilder {
 	// Dòng đầu và dòng cuối system prompt (model nhỏ dễ trôi ngôn ngữ theo nhãn dữ liệu / tool)
 	private static final String LANG_LINE_VI = "Luôn trả lời bằng tiếng Việt.";
 	private static final String LANG_LINE_EN = "Always answer in English.";
+	private static final String LANG_LINE_JA = """
+			Always answer in natural business Japanese (です・ます). 必ず日本語で回答してください。
+			- The data, rules and examples are in Vietnamese / English: translate labels into Japanese. When a rule or a CONCLUSION \
+			requires a sentence word for word, write its accurate Japanese translation instead.
+			- Keep unchanged: every number, sign and unit (K$, %), item names and codes, division names, and abbreviations / column names \
+			written in Latin letters.
+			- Yes / no questions: start with はい or いいえ.
+			- Dates in the data are day/month ("14/12" = 12月14日). Dates in the user's question are month/day ("12/1" = 12月1日). \
+			Write dates in the answer as 12月14日.""";
 
 	// Nối vào cuối câu hỏi khi lang = vi
 	private static final String QUESTION_SUFFIX_VI = "\n(Trả lời bằng tiếng Việt.)";
+	private static final String QUESTION_SUFFIX_JA = "\n(日本語で回答してください。)";
 
 	// gpt-oss đọc mức suy luận từ system prompt (harmony format): "Reasoning: low|medium|high"
 	private static final String REASONING_LOW = "Reasoning: low";
@@ -123,7 +140,7 @@ public class PromptBuilder {
 	/**
 	 * @param history       đã lọc (chỉ user/assistant, tối đa 6 lượt)
 	 * @param question      câu hỏi (có thể đã nối lưu ý tháng)
-	 * @param lang          "vi" | "en" (đã validate)
+	 * @param lang          ngôn ngữ trả lời "vi" | "en" | "ja" (đã validate)
 	 * @param questionHints câu nhắc nối vào cuối câu hỏi, mỗi câu 1 dòng (vd fallbackHint của PrefetchRule)
 	 */
 	public List<ChatMessage> build(
@@ -167,7 +184,7 @@ public class PromptBuilder {
 			String reasoningLine
 	) {
 
-		String langLine = LANG_EN.equals(lang) ? LANG_LINE_EN : LANG_LINE_VI;
+		String langLine = LANG_EN.equals(lang) ? LANG_LINE_EN : LANG_JA.equals(lang) ? LANG_LINE_JA : LANG_LINE_VI;
 
 		StringBuilder sb = new StringBuilder(langLine)
 				.append("\n\n").append(CORE_RULES);
@@ -189,6 +206,15 @@ public class PromptBuilder {
 		return sb.toString();
 	}
 
+	// Câu trả lời template (chỉ có vi / en) cho câu hỏi ngôn ngữ khác: đưa vào vị trí khối kết luận để LLM dịch.
+	// Phân loại câu hỏi chạy trên bản từ khóa nên có thể khớp nhầm -> cho phép bỏ qua
+	public static String precomputedAnswer(String templateAnswer) {
+		return "[ANSWER computed by the system]\n" + templateAnswer.trim() + "\n[END]\n"
+				+ "Instruction: if this answers the user's question, your answer is its complete and accurate translation: same facts, "
+				+ "order, numbers and signs; add or recompute nothing. If it does not answer the question, ignore it and answer "
+				+ "from the data above.";
+	}
+
 	// Phần động: dữ liệu màn hình (+ khối kết luận) + câu hỏi
 	static String buildUser(
 			String context,
@@ -198,7 +224,7 @@ public class PromptBuilder {
 			String conclusion
 	) {
 
-		boolean en = LANG_EN.equals(lang);
+		boolean vi = !LANG_EN.equals(lang) && !LANG_JA.equals(lang);
 
 		StringBuilder sb = new StringBuilder("Dữ liệu hiện tại:\n")
 				.append(context == null || context.isBlank()
@@ -210,7 +236,7 @@ public class PromptBuilder {
 			sb.append("\n\n").append(conclusion.trim());
 		}
 
-		sb.append("\n\n").append(en ? "Question: " : "Câu hỏi: ")
+		sb.append("\n\n").append(vi ? "Câu hỏi: " : "Question: ")
 				.append(question);
 
 		for (String hint : questionHints) {
@@ -219,8 +245,10 @@ public class PromptBuilder {
 			}
 		}
 
-		if (!en) {
+		if (vi) {
 			sb.append(QUESTION_SUFFIX_VI);
+		} else if (LANG_JA.equals(lang)) {
+			sb.append(QUESTION_SUFFIX_JA);
 		}
 
 		return sb.toString();

@@ -266,6 +266,14 @@ public class CostMonitoringAnswerGuide {
 			return missing;
 		}
 
+		// Target mỗi ngày / so dự báo theo PL với theo tốc độ hiện tại: câu hẹp, xét trước các template rộng hơn
+		if (CostMonitoringLookupAnswers.perDayOrBasesKind(question, CostMonitoringIntentClassifier.fold(question)) != null) {
+			AnswerGuide narrow = lookup(question, params, lang);
+			if (narrow != null) {
+				return narrow;
+			}
+		}
+
 		// Câu hỏi cấp quản lý (tóm tắt, báo cáo, tổng dự kiến, what-if, bộ phận đáng lo, duyệt / xuất file…): template
 		// trước mọi luồng khác (test 2026-11-11 nhóm 30–34: qua LLM 12–70 s, nhiều câu sai)
 		AnswerGuide manager = managerAnswers.guide(question, params, lang);
@@ -396,7 +404,7 @@ public class CostMonitoringAnswerGuide {
 	// Theo ngày (day_spend, top_day, spike_days): test 2026-11-18 ext-253 "Ngày 3 tháng 10 PRESS T&SL chi bao nhiêu?" qua LLM 15 s.
 	private static final java.util.Set<String> OTHER_MONTH_VALUE_KINDS =
 			java.util.Set.of(CostMonitoringManagerAnswers.OT_VALUE, CostMonitoringLookupAnswers.FRAME_VALUE,
-					CostMonitoringLookupAnswers.DAY_SPEND, CostMonitoringLookupAnswers.TOP_DAY, CostMonitoringLookupAnswers.SPIKE_DAYS);
+					CostMonitoringLookupAnswers.DAILY_TARGET, CostMonitoringLookupAnswers.DAY_SPEND, CostMonitoringLookupAnswers.TOP_DAY, CostMonitoringLookupAnswers.SPIKE_DAYS);
 
 	// "OT PRESS tháng 10 bao nhiêu?", "PRESS T&SL tháng trước chi bao nhiêu?" (eval 2026-11-18: qua LLM 7–34 s dù đã có số):
 	// bỏ cụm tháng khỏi câu, phân loại như câu tháng đang xem, chỉ nhận ot_value / frame_value, tính trên snapshot tháng hỏi.

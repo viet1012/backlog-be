@@ -49,6 +49,9 @@ Chi tiết: [docs/assistant/README.md](docs/assistant/README.md).
 - Số hiển thị (chênh lệch, %, tổng…) phải tính từ giá trị đã làm tròn 1 chữ số, để model và người đọc thấy khớp.
 - System prompt chỉ chứa phần cố định (rules / common / knowledge, mô tả tool cố định, `Reasoning: low` cố định) để dùng KV cache; dữ liệu động
   (context, ngày, kết quả pre-fetch) nằm ở user message cuối (`PromptBuilder.buildUser`).
+- Tiếng Nhật: chỉ câu trả lời là tiếng Nhật (LLM dịch từ bản tiếng Anh); nhãn dữ liệu chỉ có vi / en (`PromptBuilder.dataLang`).
+  Nhận diện tháng / intent / pre-fetch dùng câu đã qua `JapaneseQuestionNormalizer`; từ nghiệp vụ tiếng Nhật đặt ở
+  `resources/assistant/screens/{screenKey}/glossary-ja.json`, không đặt trong `core/`.
 - Tên mascot: không viết cứng; trong `.md` dùng `{{assistantName}}`, trong Java dùng `AssistantProperties.resolvedName()` (`assistant.name`).
 - Log chung không ghi câu hỏi, câu trả lời, params, tham số tool (chỉ screenKey, số lần gọi LLM, tên tool, thời gian, lỗi).
   Ngoại lệ: audit log riêng `assistant.audit` (`core/audit/AssistantAuditLogger`, file JSONL, xem README mục 10)

@@ -831,5 +831,40 @@
     "mustNotContain": ["Xếp hạng theo", "Đứng đầu theo"],
     "llmCallCount": 0,
     "answerIntent": "top_item"
+  },
+  {
+    "question": "PRESS T&SL forecast?",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "month-end"],
+    "llmCallCount": 0
+  },
+  {
+    "question": "PRESS T&SLはなぜ予測が超過していますか？",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "K$", "月"]
+  },
+  {
+    "question": "PRESS T&SL TGT trên ngày là bao nhiêu",
+    "month": "2026-11",
+    "mustContain": ["Target mỗi ngày", "ngày làm việc"],
+    "llmCallCount": 0
+  },
+  {
+    "question": "How much is the daily target of PRESS OT?",
+    "month": "2026-11",
+    "mustContain": ["Daily target"],
+    "llmCallCount": 0
+  },
+  {
+    "question": "What is the difference of PRESS T&SL act month-end by PL and at current pace?",
+    "month": "2026-11",
+    "mustContain": ["PL", "current pace"],
+    "llmCallCount": 0
+  },
+  {
+    "question": "mold T&S over 100% why",
+    "month": "2026-12",
+    "mustContain": ["MOLD T&SL"],
+    "llmCallCount": 0
   }
 ]

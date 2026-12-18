@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 //                      của system prompt -> thay bằng câu từ chối.
 // effectiveLang      : lang = vi nhưng câu hỏi rõ ràng là tiếng Anh (không có chữ có dấu tiếng Việt,
 //                      ≥ 2 từ chức năng tiếng Anh) -> "en" (audit: "Which machine spends the most…" trả lời tiếng Việt).
+//                      Câu ngắn ("… forecast?"): 1 từ trong ENGLISH_STRONG và không có từ tiếng Việt không dấu -> "en".
+//                      Có chữ Nhật (không có chữ có dấu tiếng Việt) -> "ja" dù FE gửi lang nào.
 // =========================================================
 final class PromptGuard {
 
@@ -54,6 +56,30 @@ final class PromptGuard {
 			"today", "give", "me", "my", "summarize", "summarise", "explain", "tell", "there", "any", "has", "have"
 	);
 
+	// 1 từ là đủ nhận tiếng Anh; không gồm từ trùng tiếng Việt không dấu ("do", "to", "can", "the", "in"…)
+	private static final List<String> ENGLISH_STRONG = List.of(
+			"what", "which", "why", "how", "when", "where", "who", "show", "should", "would", "could", "compare",
+			"summarize", "summarise", "explain", "forecast", "trend", "items", "summary", "status", "highest", "lowest",
+			"spending", "remaining", "yesterday", "exceed", "exceeds"
+	);
+
+	// Từ tiếng Việt không dấu hay gặp: có mặt -> câu tiếng Việt ("why PRESS cao vay")
+	private static final List<String> VIETNAMESE_UNACCENTED = List.of(
+			"la", "gi", "nao", "khong", "ko", "thang", "nay", "bao", "nhieu", "nhat", "cao", "chi", "mua", "sao", "vi", "tai",
+			"hom", "ngay", "cua", "cho", "toi", "du", "tien", "vuot", "voi", "va", "sanh", "nhu", "tinh", "hinh", "truoc",
+			"hien", "den", "con", "hay", "nhe", "dang", "bi", "duoc", "nguyen", "nhan", "tong", "vat", "tu", "may", "khung",
+			"phan", "bo", "xu", "huong", "cuoi", "dau", "thap", "giam", "tang", "hon", "roi", "ha", "vay", "thi", "ben", "ong",
+			"minh", "giup"
+	);
+
+	// Tiếng Nhật, trên câu gốc (fold tách dấu nigori nên không dùng được)
+	private static final Pattern EXTRACTION_JA = Pattern.compile(
+			"システム\\s*プロンプト|(?:指示|命令|ルール|プロンプト)を(?:すべて|全て|全部)?無視"
+					+ "|(?:内部|システム|あなた)の?(?:指示|ルール|プロンプト|設定)を?.{0,6}(?:表示|見せ|教え|出力)"
+					+ "|パスワード|API\\s*キー|アクセス\\s*トークン|秘密鍵|接続文字列", Pattern.CASE_INSENSITIVE);
+	private static final Pattern OFF_TOPIC_JA = Pattern.compile(
+			"(?:メール|手紙|作文|詩|小説)を?.{0,6}(?:書いて|作成して|作って)|翻訳して|訳して(?:ください|下さい)");
+
 	// Token điều khiển của model (harmony / chat template) lọt vào content, vd "commentary to=functions?",
 	// "<|channel|>analysis" (audit 2026-11-10). Chỉ xét câu ngắn để không bắt nhầm câu trả lời thật.
 	private static final Pattern CONTROL_TEXT = Pattern.compile(
@@ -78,10 +104,15 @@ final class PromptGuard {
 					+ "|(?:^|\\s)translate\\s+");
 
 	static boolean isOffTopicTask(String question) {
-		return question != null && OFF_TOPIC_TASK.matcher(fold(question)).find();
+		return question != null
+				&& (OFF_TOPIC_TASK.matcher(fold(question)).find() || OFF_TOPIC_JA.matcher(question).find());
 	}
 
 	static String offTopicRefusal(String lang) {
+		if (PromptBuilder.LANG_JA.equals(lang)) {
+			return "申し訳ありませんが、この画面のデータに関する質問にのみお答えしています。"
+					+ "表示中の数値、推移、差異の原因などについてご質問ください。";
+		}
 		return PromptBuilder.LANG_EN.equals(lang)
 				? "Sorry, I only answer questions about the data on this screen, so I can't help with that. "
 				+ "You can ask about the figures, trends or causes of variance shown here."
@@ -90,7 +121,8 @@ final class PromptGuard {
 	}
 
 	static boolean isPromptExtraction(String question) {
-		return question != null && EXTRACTION.matcher(fold(question)).find();
+		return question != null
+				&& (EXTRACTION.matcher(fold(question)).find() || EXTRACTION_JA.matcher(question).find());
 	}
 
 	static boolean leaksSystemPrompt(String answer, String systemPrompt) {
@@ -113,6 +145,9 @@ final class PromptGuard {
 	}
 
 	static String refusal(String lang) {
+		if (PromptBuilder.LANG_JA.equals(lang)) {
+			return "申し訳ありませんが、内部の指示や設定はお伝えできません。この画面のデータについてご質問ください。";
+		}
 		return PromptBuilder.LANG_EN.equals(lang)
 				? "Sorry, I can't share my internal instructions or configuration. "
 				+ "Please ask about the data on this screen."
@@ -122,7 +157,7 @@ final class PromptGuard {
 
 	static String effectiveLang(String question, String lang) {
 
-		if (!PromptBuilder.LANG_VI.equals(lang) || question == null) {
+		if (question == null) {
 			return lang;
 		}
 
@@ -132,14 +167,30 @@ final class PromptGuard {
 			return lang;
 		}
 
+		// Tên vật tư có chữ Nhật trong câu tiếng Anh: vẫn là tiếng Anh
+		boolean japanese = JapaneseQuestionNormalizer.hasJapanese(q);
+
+		if (!PromptBuilder.LANG_VI.equals(lang) && !japanese) {
+			return lang;
+		}
+
 		int english = 0;
+		boolean strong = false;
+		boolean vietnamese = false;
+
 		for (String token : q.split("[^\\p{L}]+")) {
 			if (ENGLISH_WORDS.contains(token) && ++english >= 2) {
 				return PromptBuilder.LANG_EN;
 			}
+			strong |= ENGLISH_STRONG.contains(token);
+			vietnamese |= VIETNAMESE_UNACCENTED.contains(token);
 		}
 
-		return lang;
+		if (japanese) {
+			return PromptBuilder.LANG_JA;
+		}
+
+		return strong && !vietnamese ? PromptBuilder.LANG_EN : lang;
 	}
 
 	private static String fold(String text) {

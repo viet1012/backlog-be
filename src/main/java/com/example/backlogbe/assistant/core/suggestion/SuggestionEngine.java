@@ -348,8 +348,13 @@ public class SuggestionEngine {
 
 		String value = lang.trim().toLowerCase(Locale.ROOT);
 
+		// Chưa có câu gợi ý tiếng Nhật -> dùng bản tiếng Anh
+		if ("ja".equals(value)) {
+			return "en";
+		}
+
 		if (!"vi".equals(value) && !"en".equals(value)) {
-			throw new IllegalArgumentException("lang must be \"vi\" or \"en\".");
+			throw new IllegalArgumentException("lang must be \"vi\", \"en\" or \"ja\".");
 		}
 
 		return value;

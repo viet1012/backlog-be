@@ -14,7 +14,7 @@ package com.example.backlogbe.dto.costmonitoring;
  *
  * Dự báo CHÍNH  estimate*  : PL Estimate (estMonthEnd); không có PL -> Actual + Fluct / N × (N − D)
  *   estimateBase "PL" | "Fluct"
- * Dự báo PHỤ   projected* : theo tốc độ chi hiện tại (Actual / ngày có actual × N) – chỉ để tham khảo,
+ * Dự báo PHỤ   projected* : theo tốc độ chi hiện tại (Actual / ngày làm việc đã qua × ngày làm việc cả tháng) – chỉ để tham khảo,
  *   hiển thị phải ghi "theo tốc độ chi hiện tại"
  * *Over = dự báo − Fluct (dương = vượt); *OverFc = dự báo − FC; *PctOfFluct = dự báo / Fluct × 100;
  * *OverPct = *PctOfFluct (làm tròn 1 chữ số) − 100.

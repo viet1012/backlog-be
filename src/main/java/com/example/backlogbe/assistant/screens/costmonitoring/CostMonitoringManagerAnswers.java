@@ -145,6 +145,18 @@ public class CostMonitoringManagerAnswers {
 			"(?:vuot|ok|over|so|con so|muc|ty le|cai)\\s+\\d{1,3}(?:[.,]\\d)?\\s*%");
 	private static final Pattern BADGE_ASK = CostMonitoringQuestion.word(
 			"ghi|hien|hien thi|la gi|nghia|vi sao|tai sao|why|show|shows|means|mean|la sao|sao vay|the nao");
+	// "MOLD T&SL over 100% why": hỏi NGUYÊN NHÂN vượt (test 2026-12-17: chỉ giải thích cách tính %). Hỏi cách hiển thị
+	// ("vì sao ghi OK 44%", "sao lại hiện Vượt 106%") vẫn là badge_explain
+	private static final Pattern OVER_PCT = Pattern.compile(
+			"(?<![\\p{L}\\p{N}_])(?:vuot|tren|hon|qua|over|above|exceeds?)\\s+\\d{1,3}(?:[.,]\\d)?\\s*%");
+	private static final Pattern CAUSE_WORD = CostMonitoringQuestion.word("vi sao|tai sao|nguyen nhan|ly do|why|cause|reason");
+	private static final Pattern DISPLAY_WORD = CostMonitoringQuestion.word(
+			"badge|ghi|hien|hien thi|la gi|nghia|show|shows|means|mean|con so|cai so");
+
+	static boolean asksOverCause(String f) {
+		return OVER_PCT.matcher(f).find() && CAUSE_WORD.matcher(f).find() && !DISPLAY_WORD.matcher(f).find();
+	}
+
 	private static final Pattern IF_WORD = CostMonitoringQuestion.word("neu|gia su|gia dinh|what if|if|suppose|assuming");
 	private static final Pattern PERCENT = Pattern.compile("(\\d{1,3}(?:[.,]\\d+)?)\\s*%");
 	private static final Pattern DIR_DOWN = CostMonitoringQuestion.word(
@@ -256,6 +268,11 @@ public class CostMonitoringManagerAnswers {
 		} catch (RuntimeException e) {
 			// Lỗi phân loại không được làm hỏng cả request (500 INTERNAL) – đi luồng cũ
 			log.warn("Assistant manager kind failed error={}", e.getClass().getSimpleName());
+			return null;
+		}
+
+		// Đúng 1 khung -> luồng "vì sao" (why_frame)
+		if (BADGE.equals(kind) && asksOverCause(f) && CostMonitoringQuestion.frame(question, params) != null) {
 			return null;
 		}
 
@@ -1484,7 +1501,7 @@ public class CostMonitoringManagerAnswers {
 						.append(CmText.k1(a.estimateEom())).append(" / ").append(CmText.k1(a.fluct())).append(" ≈ **")
 						.append(CmText.pct1(a.estimatePctOfFluct())).append("**")
 						.append(" (").append(CmText.versus("FC+Inven", a.estimateOver(), null, lang)).append(")")
-						.append(crossSuffix(r, lang)).append(t(lang, ". Thực tế ", ". Actual "));
+						.append(crossSuffix(r, lang)).append(t(lang, ". Thực tế ", ". So far "));
 			}
 			sb.append(t(lang, "Actual / FC+Inven = ", "Actual / FC+Inven = ")).append(CmText.k1(a.act())).append(" / ")
 					.append(CmText.k1(a.fluct())).append(" ≈ ").append(CmText.pct1(a.usedPct())).append(" → ")
