@@ -46,7 +46,7 @@ class CostMonitoringPaceTest {
 	}
 
 	// Ratio đổi từng ngày (như sheet MO_Asakai): TGT/day ngày đã qua = chênh lệch New TGT lũy kế,
-	// ngày nghỉ có Ratio giảm -> âm; ngày tương lai theo FC+Inven mới nhất, đều nhau
+	// ngày nghỉ có Ratio giảm -> âm; ngày còn lại = phần FC+Inven chưa dùng / ngày làm việc còn lại
 	@Test
 	void pastDaysFollowDailyRatio() {
 
@@ -69,9 +69,22 @@ class CostMonitoringPaceTest {
 		// MTD tới ngày 15: 77 × 13/27 = 37.07; Ratio = 43.6 / 37.07
 		assertEquals(37.07, pace.fluctMtd());
 		assertEquals(117.6, pace.actVsFluctMtdPct());
-		// ngày tương lai: 77 / 27 = 2.85, cuối tháng = 77
-		assertEquals(2.85, pace.days().get(20).dayTarget());
+		// ngày còn lại (16 → 31 trừ CN 20, 27 = 14 ngày): (77 − 43.6) / 14 = 2.39 -> chi đúng mức này cuối tháng = 77
+		assertEquals(2.39, pace.days().get(20).dayTarget());
+		assertEquals(0.0, pace.days().get(19).dayTarget());
+		// đường FC+Inven lũy kế giữ nguyên, cuối tháng = 77
 		assertEquals(77.0, pace.days().get(30).fluctCum());
+	}
+
+	// Đã chi quá cả FC+Inven tháng -> ngày còn lại không còn ngân sách
+	@Test
+	void remainingTargetIsZeroWhenAlreadyOver() {
+
+		CostDetailResponse.Pace pace = CostMonitoringDetailService.buildPace(DEC, DEC.atDay(15), SUNDAYS, kpi(90.0, 77.0, 80.0));
+
+		assertEquals(0.0, pace.days().get(20).dayTarget());
+		// ngày đã qua vẫn theo FC+Inven: 77 / 27
+		assertEquals(2.85, pace.days().get(0).dayTarget());
 	}
 
 	@Test
