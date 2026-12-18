@@ -312,6 +312,17 @@ public class CostMonitoringLookupAnswers {
 			"la gi|cach tinh|cong thuc|ratio|con lai|toi da|duoc chi|remaining|max|maximum|allowed|giam|tang|reduce|cut"
 					+ "|ngay nao|which day|which days|xu huong|trend|so voi|so sanh|compare");
 
+	// "Xài theo TGT/day thì cuối tháng có vượt không" (test 2026-12-18: trả thẻ dự báo theo tốc độ hiện tại, sai câu hỏi).
+	// TGT/ngày các ngày còn lại = (FC+Inven − Actual) / số ngày làm việc còn lại (như chart theo ngày của màn hình chi tiết)
+	// -> chi đúng mức đó thì cuối tháng chạm đúng FC+Inven.
+	static final String AT_DAILY_TARGET = "at_daily_target";
+	private static final Pattern AT_DAILY_TARGET_PACE = CostMonitoringQuestion.word(
+			"(?:theo|dung|bang|giu|at|by|follow|following|keep|keeping) (?:dung |muc |the )?(?:tgt|target|muc tieu)"
+					+ "\\s*(?:/\\s*|\\s)(?:day|ngay|moi ngay|hang ngay|per day|a day|daily)"
+					+ "|(?:theo|dung|bang|at|by|follow|following|keep|keeping) (?:the )?daily (?:tgt|target)");
+	private static final Pattern MONTH_END_ASK = CostMonitoringQuestion.word(
+			"vuot|over|exceed|exceeds|cuoi thang|het thang|month end|month-end|end of month|ra sao|the nao|bao nhieu|what happens");
+
 	// Cuối tháng theo PL (dự báo chính) và theo tốc độ chi hiện tại, kèm chênh lệch
 	// (test 2026-12-17: "difference of act month-end by PL and at current pace" trả 1 số dự báo)
 	static final String FORECAST_BASES = "forecast_bases";
@@ -482,6 +493,7 @@ public class CostMonitoringLookupAnswers {
 					: frames.size() == 1 ? trend(snapshot, frames.get(0), lang) : trendMany(snapshot, frames, lang);
 			case FRAME_VALUE -> frameValue(snapshot, frames, lang);
 			case DAILY_TARGET -> dailyTarget(snapshot, frames, lang);
+			case AT_DAILY_TARGET -> closed ? null : atDailyTarget(snapshot, frames, lang);
 			case FORECAST_BASES -> closed ? null : forecastBases(snapshot, frames, lang);
 			case BP_COMPARE -> bpCompare(snapshot, frames, lang);
 			case WHEN_EXCEED -> closed ? null : whenExceed(snapshot, frames, lang);
@@ -509,6 +521,12 @@ public class CostMonitoringLookupAnswers {
 	// Target mỗi ngày / so 2 cách dự báo cuối tháng; null = không khớp. Xét trước mọi luồng khác: các từ "target", "pace",
 	// "month-end" trong câu cũng khớp những template rộng hơn. Tháng trước -> luồng tháng khác lo.
 	static String perDayOrBasesKind(String question, String f) {
+
+		// "Chi theo TGT/ngày thì cuối tháng có vượt không": xét trước, câu có "vượt" bị các luật bên dưới loại
+		if (AT_DAILY_TARGET_PACE.matcher(f).find() && MONTH_END_ASK.matcher(f).find()
+				&& !WHY.matcher(f).find() && !PREV_MONTH_REF.matcher(f).find()) {
+			return AT_DAILY_TARGET;
+		}
 
 		if (WHY.matcher(f).find() || PREV_MONTH_REF.matcher(f).find() || EXCEED_WORD.matcher(f).find()
 				|| ITEM.matcher(f).find() || dimension(question, f) != null) {
@@ -3407,6 +3425,18 @@ public class CostMonitoringLookupAnswers {
 								: (diff > 0 ? t(lang, "cao hơn target **+", "above target by **+")
 								: t(lang, "thấp hơn target **-", "below target by **-")) + CmText.rate(Math.abs(diff), lang) + "**");
 			}
+
+			// TGT/ngày các ngày còn lại (số trên chart theo ngày của màn hình chi tiết): phần FC+Inven chưa dùng / ngày còn lại
+			int left = snapshot.monthClosed() ? 0 : remainingWorkingDays(snapshot, chart);
+			Double budget = CmText.subR1(fluct, act);
+			if (left > 0 && budget != null) {
+				sb.append(t(lang, ". **Các ngày còn lại: ", ". **Remaining days: "))
+						.append(CmText.rate(Math.max(0, budget) / left, lang)).append("** (")
+						.append(t(lang, "(FC+Inven − Actual) / " + left + dayUnit + " còn lại – TGT/ngày trên chart theo ngày",
+								"(FC+Inven − Actual) / " + left + dayUnit + " left – TGT/day on the daily chart"))
+						.append(budget <= 0 ? t(lang, "; đã vượt FC+Inven", "; already over FC+Inven") : "")
+						.append(')');
+			}
 			sb.append('\n');
 		}
 
@@ -3415,8 +3445,8 @@ public class CostMonitoringLookupAnswers {
 		}
 
 		sb.append('\n').append(t(lang,
-						"_Đây là mức trung bình cả tháng; target từng ngày ở màn hình chi tiết có thể khác vì FC+Inven đổi theo Ratio. ",
-						"_This is the monthly average; each day's target on the detail screen can differ as FC+Inven moves with the Ratio. "))
+						"_Target mỗi ngày = mức trung bình cả tháng; chi đúng \"các ngày còn lại\" thì cuối tháng chạm đúng FC+Inven. ",
+						"_Daily target = monthly average; spending exactly the \"remaining days\" rate ends the month exactly on FC+Inven. "))
 				.append(footer(snapshot, lang).substring(1));
 
 		String name = frames.get(0).div() + " " + frames.get(0).cost();
@@ -3424,6 +3454,136 @@ public class CostMonitoringLookupAnswers {
 		return new Answer(sb.toString().trim(), snapshot.monthClosed() ? List.of() : List.of(
 				t(lang, "Mỗi ngày còn lại " + name + " được chi tối đa bao nhiêu?", "How much can " + name + " spend per day?"),
 				t(lang, "Cuối tháng " + name + " có vượt không?", "Will " + name + " exceed by month-end?")));
+	}
+
+	/*
+	 * "Chi theo TGT/ngày thì cuối tháng có vượt không":
+	 *   TGT/ngày = (FC+Inven − Actual) / ngày làm việc còn lại của khung (≥ 0, như chart theo ngày của màn hình chi tiết)
+	 *   -> cuối tháng = Actual + TGT/ngày × ngày còn lại = đúng FC+Inven (không vượt); đã vượt -> TGT/ngày = 0, vẫn vượt.
+	 * Kèm: tốc độ đang chi phải giảm bao nhiêu, và nhịp chuẩn FC+Inven / tổng ngày làm việc vẫn vượt khi đã chi lố.
+	 */
+	private static Answer atDailyTarget(CostMonitoringSnapshot snapshot, List<CostMonitoringFocus> frames, String lang) {
+
+		boolean calendar = !snapshot.nonWorkingDays().isEmpty();
+		String dayUnit = calendar ? t(lang, " ngày làm việc", " working days") : t(lang, " ngày", " days");
+
+		StringBuilder lines = new StringBuilder();
+		int within = 0;
+		int over = 0;
+		CostMonitoringFocus worst = null;
+		double worstCut = 0;
+
+		for (CostMonitoringFocus fr : frames) {
+
+			CostChartDto chart = snapshot.find(fr.div(), fr.cost());
+			if (chart == null) {
+				continue;
+			}
+
+			CostMonitoringAssessment a = CostMonitoringAssessment.of(snapshot, chart);
+			Double fluct = CmText.r1(a.fluct());
+			Double act = CmText.r1(a.act());
+			int days = remainingWorkingDays(snapshot, chart);
+
+			if (fluct == null || act == null || days <= 0) {
+				continue;
+			}
+
+			Double left = CmText.subR1(fluct, act);
+			String name = fr.div() + " " + fr.cost();
+			lines.append("- **").append(name).append("**: ");
+
+			if (left <= 0) {
+				over++;
+				lines.append(t(lang, "đã chi ", "already spent ")).append(k1(act)).append(" > FC+Inven ").append(k1(fluct))
+						.append(t(lang, " → TGT/ngày = 0; dù không chi thêm, cuối tháng vẫn **vượt ",
+								" → TGT/day = 0; even with no more spending the month **exceeds by "))
+						.append(CmText.signedK(-left)).append("**\n");
+				if (worst == null) {
+					worst = fr;
+				}
+				continue;
+			}
+
+			within++;
+			double perDay = left / days;
+			lines.append(t(lang, "TGT/ngày **", "TGT/day **")).append(CmText.rate(perDay, lang)).append("** = (FC+Inven ")
+					.append(k1(fluct)).append(" − Actual ").append(k1(act)).append(") / ").append(days).append(dayUnit)
+					.append(t(lang, " còn lại → cuối tháng **= FC+Inven ", " left → month-end **= FC+Inven "))
+					.append(k1(fluct)).append(t(lang, ", không vượt**", ", no overrun**"));
+
+			Double fc = CmText.r1(a.fc());
+			if (fc != null) {
+				lines.append(t(lang, " (so với FC ", " (vs FC ")).append(k1(fc)).append(": ")
+						.append(CmText.signedK(CmText.subR1(fluct, fc))).append(')');
+			}
+
+			Double rate = a.currentRate();
+			if (rate != null && rate > 0) {
+				lines.append(t(lang, ". Đang chi ", ". Currently ")).append(CmText.rate(rate, lang));
+				if (rate > perDay) {
+					double cut = (1 - perDay / rate) * 100;
+					lines.append(t(lang, " → cần giảm **", " → cut **"))
+							.append(CmText.rate(CmText.r2(CmText.r2(rate) - CmText.r2(perDay)), lang))
+							.append("** (").append(CmText.pct0(cut)).append(')');
+					if (cut > worstCut) {
+						worstCut = cut;
+						worst = fr;
+					}
+				} else {
+					lines.append(t(lang, " → đã trong mức này", " → already within it"));
+				}
+			}
+
+			// Nhịp chuẩn (FC+Inven / tổng ngày làm việc) cao hơn TGT/ngày = đã chi lố: chi theo nhịp chuẩn vẫn vượt
+			Double standard = a.fluctDailyRate();
+			if (standard != null && CmText.r2(standard) > CmText.r2(perDay)) {
+				Double eom = CmText.r1(act + CmText.r2(standard) * days);
+				Double gap = CmText.subR1(eom, fluct);
+				if (gap != null && gap > 0) {
+					lines.append(t(lang, ". Lưu ý: chi theo nhịp chuẩn ", ". Note: at the standard pace "))
+							.append(CmText.rate(standard, lang))
+							.append(t(lang, " (FC+Inven / " + snapshot.workingDays() + dayUnit + ") thì cuối tháng ",
+									" (FC+Inven / " + snapshot.workingDays() + dayUnit + ") the month ends at "))
+							.append(k1(eom)).append(t(lang, " → vẫn vượt ", " → still over by ")).append(CmText.signedK(gap))
+							.append(t(lang, " vì đã chi lố trước đó", " because of earlier overspending"));
+				}
+			}
+			lines.append('\n');
+		}
+
+		if (within + over == 0) {
+			return null;
+		}
+
+		String header;
+		if (over == 0) {
+			header = t(lang,
+					"Nếu từ nay mỗi ngày làm việc chi đúng **TGT/ngày** thì cuối tháng **không vượt FC+Inven** – chạm đúng FC+Inven:",
+					"Spending exactly **TGT/day** each working day from now ends the month **within FC+Inven** – exactly on it:");
+		} else if (within == 0) {
+			header = t(lang,
+					"Đã vượt FC+Inven nên **TGT/ngày = 0** – chi theo TGT/ngày cuối tháng **vẫn vượt**:",
+					"Already above FC+Inven, so **TGT/day = 0** – the month **still exceeds**:");
+		} else {
+			header = t(lang,
+					"Chi đúng **TGT/ngày** từ nay: khung còn ngân sách chạm đúng FC+Inven (không vượt), khung đã vượt thì vẫn vượt:",
+					"Spending exactly **TGT/day** from now: frames with budget left end exactly on FC+Inven, frames already over stay over:");
+		}
+
+		StringBuilder sb = new StringBuilder(header).append('\n').append(lines).append('\n')
+				.append(t(lang,
+						"_TGT/ngày = (FC+Inven − Actual) / số ngày làm việc còn lại, giống TGT/ngày ở chart theo ngày của màn hình chi tiết; "
+								+ "FC+Inven đổi theo Ratio nên TGT/ngày cũng đổi mỗi ngày. ",
+						"_TGT/day = (FC+Inven − Actual) / remaining working days, as on the daily chart of the detail screen; "
+								+ "FC+Inven moves with the Ratio, so TGT/day changes daily. "))
+				.append(footer(snapshot, lang).substring(1));
+
+		String name = (worst != null ? worst : frames.get(0)).div() + " " + (worst != null ? worst : frames.get(0)).cost();
+
+		return new Answer(sb.toString().trim(), List.of(
+				t(lang, "Vật tư nào chi nhiều nhất ở " + name + "?", "Which items cost the most in " + name + "?"),
+				t(lang, "Cứ chi như vậy thì " + name + " cuối tháng bao nhiêu?", "At this rate, where does " + name + " end the month?")));
 	}
 
 	// Cuối tháng theo 2 cách: dự báo chính (PL) và giữ tốc độ chi hiện tại; chênh = tốc độ hiện tại − PL
