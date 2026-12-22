@@ -15,6 +15,7 @@ import java.util.List;
  * budget  : thanh ngân sách tháng (Actual + phần dự báo còn lại, mốc Fluct / FC); null = không vẽ
  * bridge  : cầu nối từ mốc tới dự báo, vd Fluct → (+target bị hạ) → FC → (+vượt FC) → Dự báo; rỗng = không vẽ
  * unit    : đơn vị số trong budget / bridge ("K$")
+ * reasons : câu hỏi "vì sao": nguyên nhân bằng lời, xếp theo mức đóng góp (markdown in đậm được); rỗng = không vẽ
  */
 public record AssistantCard(
 		String tone,
@@ -23,7 +24,8 @@ public record AssistantCard(
 		List<Chip> chips,
 		@JsonInclude(JsonInclude.Include.NON_NULL) Budget budget,
 		@JsonInclude(JsonInclude.Include.NON_EMPTY) List<Step> bridge,
-		String unit
+		String unit,
+		@JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> reasons
 ) {
 
 	public static final String OVER = "over";
@@ -33,6 +35,11 @@ public record AssistantCard(
 	public AssistantCard {
 		chips = chips == null ? List.of() : List.copyOf(chips);
 		bridge = bridge == null ? List.of() : List.copyOf(bridge);
+		reasons = reasons == null ? List.of() : List.copyOf(reasons);
+	}
+
+	public AssistantCard(String tone, String title, String headline, List<Chip> chips, Budget budget, List<Step> bridge, String unit) {
+		this(tone, title, headline, chips, budget, bridge, unit, List.of());
 	}
 
 	// tone: over | ok | neutral

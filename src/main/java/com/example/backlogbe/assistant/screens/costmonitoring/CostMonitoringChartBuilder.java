@@ -166,10 +166,15 @@ public class CostMonitoringChartBuilder {
 			return null;
 		}
 
-		return card(snapshot, frames.get(0), lang);
+		boolean why = CostMonitoringLookupAnswers.WHY_FRAME.equals(intent.trim().toLowerCase(Locale.ROOT));
+		return card(snapshot, frames.get(0), lang, why);
 	}
 
 	static AssistantCard card(CostMonitoringSnapshot snapshot, Frame fr, String lang) {
+		return card(snapshot, fr, lang, false);
+	}
+
+	static AssistantCard card(CostMonitoringSnapshot snapshot, Frame fr, String lang, boolean why) {
 
 		CostMonitoringAssessment a = fr.a();
 		Double act = CmText.r1(a.act());
@@ -241,7 +246,112 @@ public class CostMonitoringChartBuilder {
 			bridge.add(new AssistantCard.Step(over ? "Actual" : t(lang, "Dự báo", "Forecast"), end, AssistantCard.Step.TOTAL));
 		}
 
-		return new AssistantCard(tone, fr.name(), headline, chips, budget, bridge, "K$");
+		// "Vì sao": nguyên nhân bằng lời (test 2026-12-22: "Vì sao PRESS OT vượt target?" chỉ ra số, không ra lý do)
+		List<String> reasons = why && (over || forecastOver) ? reasons(snapshot, fr, over, end, targetCut, vsFc, lang) : List.of();
+
+		return new AssistantCard(tone, fr.name(), headline, chips, budget, bridge, "K$", reasons);
+	}
+
+	// =========================================================
+	// NGUYÊN NHÂN (thẻ "vì sao"): phần vượt FC+Inven = chi vượt FC + target bị hạ → nói từng phần bằng lời,
+	// phần đóng góp lớn hơn đứng trước; cuối cùng là các ngày chi lớn nhất.
+	//   Chi vượt FC  : tốc độ chi / ngày làm việc so với mức FC / ngày, ngày lũy kế vượt FC
+	//   Target bị hạ : FC+Inven = FC × (1 + Ratio), Ratio âm (target co giãn theo sales & tồn kho)
+	// =========================================================
+
+	private static final java.time.format.DateTimeFormatter DDMM = java.time.format.DateTimeFormatter.ofPattern("dd/MM");
+
+	static List<String> reasons(CostMonitoringSnapshot snapshot, Frame fr, boolean over, Double end,
+								Double targetCut, Double vsFc, String lang) {
+
+		CostMonitoringAssessment a = fr.a();
+		Double fc = a.fc() != null ? CmText.r1(a.fc()) : null;
+		Double fluct = CmText.r1(a.fluct());
+		Double act = CmText.r1(a.act());
+
+		// ngày lũy kế actual vượt FC / vượt FC+Inven của ngày đó
+		LocalDate until = snapshot.month().atDay(snapshot.d());
+		LocalDate overFcSince = null;
+		LocalDate overFluctSince = null;
+		for (CostChartPointDto p : fr.chart().points()) {
+			if (p.date() == null || p.date().isAfter(until) || !YearMonth.from(p.date()).equals(snapshot.month()) || p.actMtd() == null) {
+				continue;
+			}
+			if (overFcSince == null && fc != null && p.actMtd() > fc) {
+				overFcSince = p.date();
+			}
+			if (overFluctSince == null && p.fluctTgt() != null && p.actMtd() > p.fluctTgt()) {
+				overFluctSince = p.date();
+			}
+		}
+
+		record Reason(double weight, String text) {
+		}
+		List<Reason> list = new ArrayList<>();
+
+		// 1) Chi so với FC
+		if (fc != null && vsFc != null) {
+			Double rate = a.currentRate();
+			Double fcRate = fc / snapshot.workingDays();
+			if (vsFc > 0) {
+				StringBuilder sb = new StringBuilder(t(lang, "**Chi nhanh hơn kế hoạch FC**", "**Spending faster than the FC plan**"));
+				if (rate != null && fcRate > 0) {
+					sb.append(t(lang, " – trung bình ", " – on average ")).append(CmText.rate(rate, lang))
+							.append(t(lang, " (ngày làm việc), gấp **", " (working days), **"))
+							.append(String.format(Locale.ROOT, "%.1f", rate / fcRate))
+							.append(t(lang, " lần** mức FC (", "×** the FC level ("))
+							.append(CmText.rate(fcRate, lang)).append(')');
+				}
+				if (over && overFcSince != null) {
+					sb.append(t(lang, " → vượt cả FC tháng (", " → above the full-month FC ("))
+							.append(CmText.k1(fc)).append(t(lang, ") từ ngày ", ") since ")).append(DDMM.format(overFcSince))
+							.append(", **").append(CmText.signedK(vsFc)).append("**");
+				} else {
+					sb.append(over ? t(lang, " → Actual vượt FC **", " → Actual above FC by **")
+									: t(lang, " → dự báo cuối tháng vượt FC **", " → month-end forecast above FC by **"))
+							.append(CmText.signedK(vsFc)).append("**");
+				}
+				list.add(new Reason(vsFc, sb.toString()));
+			} else {
+				list.add(new Reason(0, t(lang, "**Chi vẫn trong FC** – ", "**Spending is still within FC** – ")
+						+ (over ? "Actual " : t(lang, "dự báo ", "forecast ")) + CmText.k1(end) + " ≤ FC " + CmText.k1(fc)
+						+ t(lang, ", nên phần vượt là do target bị hạ", ", so the excess comes from the target cut")));
+			}
+		}
+
+		// 2) Target bị hạ (FC+Inven thấp hơn FC)
+		if (fc != null && targetCut != null && Math.round(targetCut * 10) > 0) {
+			double ratio = (fluct / fc - 1) * 100;
+			list.add(new Reason(targetCut, t(lang, "**Target bị hạ ", "**Target cut by ") + CmText.k1(targetCut) + "**"
+					+ t(lang, " – Ratio ", " – Ratio ") + String.format(Locale.ROOT, "%+.1f%%", ratio)
+					+ t(lang, " (co giãn theo sales & tồn kho) kéo FC+Inven xuống ", " (flexes with sales & inventory) brings FC+Inven down to ")
+					+ CmText.k1(fluct) + t(lang, ", thấp hơn FC ", ", below FC ") + CmText.k1(fc)
+					+ (over && overFluctSince != null
+							? t(lang, " → Actual vượt FC+Inven từ ngày ", " → Actual above FC+Inven since ") + DDMM.format(overFluctSince)
+							: "")));
+		}
+
+		list.sort(Comparator.comparingDouble(Reason::weight).reversed());
+		List<String> out = new ArrayList<>(list.stream().map(Reason::text).toList());
+
+		// 3) Ngày chi lớn nhất
+		List<CostMonitoringLookupAnswers.Daily> spending = new ArrayList<>(CostMonitoringLookupAnswers.dailies(snapshot, fr.chart()));
+		spending.removeIf(x -> x.amount() == null || Math.round(x.amount() * 10) <= 0);
+		spending.sort(CostMonitoringLookupAnswers.Daily.BY_RAW_DESC);
+		if (!spending.isEmpty() && act != null && act > 0) {
+			List<CostMonitoringLookupAnswers.Daily> top = spending.subList(0, Math.min(3, spending.size()));
+			double sum = 0;
+			List<String> parts = new ArrayList<>();
+			for (CostMonitoringLookupAnswers.Daily d : top) {
+				parts.add(DDMM.format(d.date()) + " " + String.format(Locale.ROOT, "%.1f", d.amount()));
+				sum += d.amount();
+			}
+			out.add(t(lang, "**Ngày chi nhiều nhất:** ", "**Biggest spending days:** ") + String.join(" · ", parts)
+					+ t(lang, " K$ (cộng ", " K$ (together ") + String.format(Locale.ROOT, "%.1f", sum)
+					+ " = " + CmText.pct0(sum / act * 100) + " Actual)");
+		}
+
+		return out;
 	}
 
 	// "overview+anomaly_today" -> overview; "forecast_one_current_rate" -> forecast_one;
