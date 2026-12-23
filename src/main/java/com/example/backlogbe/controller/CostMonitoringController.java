@@ -10,6 +10,7 @@ import com.example.backlogbe.dto.costmonitoring.CostDetailResponse;
 import com.example.backlogbe.dto.costmonitoring.CostTransactionFacetsResponse;
 import com.example.backlogbe.dto.costmonitoring.CostDetailResponse.TransactionPage;
 import com.example.backlogbe.dto.costmonitoring.CostMonitoringChartResponse;
+import com.example.backlogbe.dto.costmonitoring.CostOtHoursResponse;
 import com.example.backlogbe.dto.costmonitoring.CostOtImportResult;
 import com.example.backlogbe.dto.costmonitoring.CostOtStatusResponse;
 import com.example.backlogbe.dto.costmonitoring.CostPlWeeksResponse;
@@ -18,6 +19,7 @@ import com.example.backlogbe.service.costmonitoring.CostMonitoringDetailService.
 import com.example.backlogbe.service.costmonitoring.CostMonitoringDetailService.TransactionScope;
 import com.example.backlogbe.service.costmonitoring.CostMonitoringService;
 import com.example.backlogbe.service.costmonitoring.CostMonitoringTransactionExcelService;
+import com.example.backlogbe.service.costmonitoring.CostOtHoursService;
 import com.example.backlogbe.service.costmonitoring.CostOtImportService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +41,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
 
-// Quyền: COST_MONITORING – đọc (chart, detail, transactions, facets, pl-weeks, months, ot/status) = V;
+// Quyền: COST_MONITORING – đọc (chart, detail, transactions, facets, pl-weeks, months, ot/status, ot/hours) = V;
 // export transactions và /ot/import* = X. Mã NV ghi vào dữ liệu OT lấy từ phiên đăng nhập (CurrentUser).
 @RestController
 @RequestMapping("/api/cost-monitoring")
@@ -52,6 +54,7 @@ public class CostMonitoringController {
 	private final CostMonitoringTransactionExcelService transactionExcelService;
 	private final CostMonitoringSnapshotLoader snapshotLoader;
 	private final CostOtImportService otImportService;
+	private final CostOtHoursService otHoursService;
 
 	private static final String EXCEL_CONTENT_TYPE =
 			"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -311,6 +314,19 @@ public class CostMonitoringController {
 
 		return ResponseEntity.ok(
 				otImportService.status(month)
+		);
+	}
+
+	// Giờ OT theo ngày của 1 bộ phận (view HR vw_HR_OT_Daily), tới hôm qua; month yyyy-MM, bỏ trống = tháng hiện tại
+	@GetMapping("/ot/hours")
+	public ResponseEntity<CostOtHoursResponse> getOtHours(
+			// PR | MO | Guide; bắt buộc – thiếu / sai -> 400 từ service
+			@RequestParam(required = false) String div,
+			@RequestParam(required = false) String month
+	) {
+
+		return ResponseEntity.ok(
+				otHoursService.getHours(div, month)
 		);
 	}
 }

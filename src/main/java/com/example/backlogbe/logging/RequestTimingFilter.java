@@ -37,7 +37,8 @@ public class RequestTimingFilter extends OncePerRequestFilter {
 			"/api/cost-monitoring/chart",
 			"/api/cost-monitoring/detail",
 			"/api/cost-monitoring/detail/transactions",
-			"/api/cost-monitoring/detail/transactions/facets"
+			"/api/cost-monitoring/detail/transactions/facets",
+			"/api/cost-monitoring/ot/hours"
 	);
 
 	@Override

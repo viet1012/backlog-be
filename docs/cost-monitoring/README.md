@@ -92,6 +92,7 @@ flowchart LR
 | Actual T&SL | `CostTool` + `CostCenterMaster` | `Amount` theo `UsedDate`; bộ phận tra từ `PLcostcentername` |
 | Actual RM | `CostRm` + `CostCenterMaster` + `CostCodeMaster` | `Amount` theo `UsedDate`; bộ phận tra từ `PLcostcentername`, rồi `Code` |
 | Actual OT | `CostOtDaily` | `AmtKUsd` theo `D`, `SubDiv` |
+| Giờ OT theo ngày | `vw_HR_OT_Daily` | `ttl_ot` theo `ngay`, `div` (`Press` / `Mold` / `Guide`) |
 | Estimate | Các bảng của Actual + PL (không có PL thì FC) | Tính ra, không có cột sẵn |
 | Target theo ngày làm việc, ngày nghỉ | `F2_PL_TGT` + `F2_Working_Date` | FC, FC+Inven chia theo `WD_Office` |
 | Bảng giao dịch (drawer, Excel) | `CostTool` (T&SL), `CostRm` (RM) | Xem bảng dưới |
@@ -117,6 +118,7 @@ Cột của bảng giao dịch:
 | `/detail/transactions`, `/facets`, `/export` | T&SL: `CostTool` + `CostCenterMaster`. RM: `CostRm` + `CostCenterMaster` + `CostCodeMaster`. OT: không đọc bảng nào |
 | `/months`, `/pl-weeks` | `F2_PL_TGT` |
 | `/ot/status` | `CostOtDaily` |
+| `/ot/hours` | `vw_HR_OT_Daily` |
 | `/ot/import`, `/ot/import-from-share` | Đọc file Excel, **ghi** vào `CostOtDaily` (bảng duy nhất BE ghi) |
 
 ### 3.3. Danh sách bảng
@@ -125,6 +127,7 @@ Cột của bảng giao dịch:
 |---|---|---|
 | `[F2Database].dbo.F2_PL_TGT` | FC, BP, PL Simu theo tháng (`Month` dạng `2026.10`) | Ngoài repo (cần xác nhận) |
 | `[F2Database].dbo.F2_Working_Date` | Lịch làm việc (`WD_All`, `WD_Office`), Ratio theo ngày (`Adj_Ratio_PR/_MO/_GU`) | Ngoài repo (cần xác nhận) |
+| `[F2Database].dbo.vw_HR_OT_Daily` | Giờ OT theo ngày × bộ phận (view HR) | Ngoài repo (cần xác nhận) |
 | `[KVH].dbo.CostTool` | Dòng xuất kho T&SL | Ngoài repo (cần xác nhận) |
 | `[KVH].dbo.CostRm` | Dòng xuất kho RM | Ngoài repo (cần xác nhận) |
 | `[KVH].dbo.CostOtDaily` | OT theo ngày × `PR` / `MO` / `PG` / `MG` | BE nạp từ file Excel ([mục 6](#6-nạp-actual-ot)) |
@@ -248,6 +251,7 @@ Base path: `/api/cost-monitoring`. Quyền V / X: xem [mục 7](#7-quyền).
 | GET | `/pl-weeks` | Các tuần Simu có số trong tháng | V |
 | GET | `/months` | Các tháng có target, mới nhất trước | V |
 | GET | `/ot/status` | Tình trạng OT đã nạp | V |
+| GET | `/ot/hours` | Giờ OT theo ngày của 1 bộ phận | V |
 | POST | `/ot/import` | Nạp OT từ file upload | X |
 | POST | `/ot/import-from-share` | Nạp OT từ file BE đọc được | X |
 
@@ -409,6 +413,22 @@ Tối đa **50.000 dòng**; nhiều hơn → 400, cần thu hẹp khoảng ngày
 ```
 
 `latestMixed = true`: có khung chưa có số của `latestWeek` nên đang dùng tuần cũ hơn.
+
+### 5.7. `GET /ot/hours`
+
+Giờ OT theo ngày, cho chart dưới "Chi tiết theo ngày" của khung OT. `div` bắt buộc, `month` như các API khác.
+
+```json
+{ "month": "2026-12", "div": "PR", "unit": "h", "firstDate": "2026-12-01", "lastDate": "2026-12-02",
+  "totalHours": 1136.37, "avgHours": 568.19,
+  "days": [ { "date": "2026-12-01", "hours": 528.69 }, { "date": "2026-12-02", "hours": 607.68 } ] }
+```
+
+- Lấy từ view HR, **độc lập** với Actual OT (K$) nạp từ Excel, nên hai chart có thể dừng ở ngày khác nhau.
+- Chỉ trả tới **hôm qua**: view trả 0 cho hôm nay khi chưa có số. Số của vài ngày gần nhất có thể còn tăng (cần xác nhận).
+- `firstDate` sau ngày 1: view chỉ có một phần tháng, `totalHours` không phải cả tháng. Ngày 2026-12-23 view có số từ 2026-11-18;
+  view giữ bao nhiêu ngày: cần xác nhận.
+- `avgHours` = `totalHours` / số ngày có OT > 0. Đơn vị giờ suy từ tên cột `ttl_ot` (cần xác nhận).
 
 ---
 
@@ -604,6 +624,7 @@ Gốc: `src/main/java/com/example/backlogbe/`.
 | Drawer, giao dịch, bộ lọc | [CostMonitoringDetailService](../../src/main/java/com/example/backlogbe/service/costmonitoring/CostMonitoringDetailService.java) |
 | Xuất Excel | [CostMonitoringTransactionExcelService](../../src/main/java/com/example/backlogbe/service/costmonitoring/CostMonitoringTransactionExcelService.java) |
 | Nạp OT | [CostOtImportService](../../src/main/java/com/example/backlogbe/service/costmonitoring/CostOtImportService.java), [CostOtExcelParser](../../src/main/java/com/example/backlogbe/service/costmonitoring/CostOtExcelParser.java), [CostOtRepository](../../src/main/java/com/example/backlogbe/repository/costmonitoring/CostOtRepository.java) |
+| Giờ OT theo ngày | [CostOtHoursService](../../src/main/java/com/example/backlogbe/service/costmonitoring/CostOtHoursService.java) → [CostOtHoursRepository](../../src/main/java/com/example/backlogbe/repository/costmonitoring/CostOtHoursRepository.java) |
 | Cache snapshot | [CostMonitoringSnapshotLoader](../../src/main/java/com/example/backlogbe/assistant/screens/costmonitoring/CostMonitoringSnapshotLoader.java) |
 | Dự báo, trạng thái | [CostMonitoringAssessment](../../src/main/java/com/example/backlogbe/assistant/screens/costmonitoring/CostMonitoringAssessment.java), [CostChartForecasts](../../src/main/java/com/example/backlogbe/assistant/screens/costmonitoring/CostChartForecasts.java) |
 | Truy vấn dòng xuất kho | [CostTopItemsRepository](../../src/main/java/com/example/backlogbe/assistant/screens/costmonitoring/repository/CostTopItemsRepository.java) |
