@@ -587,28 +587,7 @@ public class CostTopItemsRepository {
 	}
 
 	/*
-	 * Dòng xuất kho của các cost center trực tiếp trong [from, to], thành tiền giảm dần, phân trang.
-	 * Cùng bộ lọc với countRows / findTotal (dùng để tính tổng số dòng / tổng thành tiền).
-	 */
-	public List<CostTransactionLineDto> findLines(
-			String cost,
-			LocalDate from,
-			LocalDate to,
-			List<String> costCenters,
-			int offset,
-			int limit
-	) {
-
-		return jdbcTemplate.query(
-				base(cost) + LINES_PAGE,
-				params(from, to, costCenters, limit)
-						.addValue("offset", offset, Types.INTEGER),
-				(rs, rowNum) -> toLine(rs)
-		);
-	}
-
-	/*
-	 * Giống findLines (cùng SQL, thứ tự thành tiền giảm dần) nhưng đọc từng dòng qua callback,
+	 * Dòng xuất kho cả kỳ, thành tiền giảm dần (cùng thứ tự với findFilteredPage không lọc), đọc từng dòng qua callback,
 	 * không gom list – dùng cho export Excel. Tối đa limit dòng.
 	 */
 	public void streamLines(
