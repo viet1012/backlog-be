@@ -110,8 +110,8 @@ public class CostMonitoringSuggestionConditions {
 
 	/*
 	 * Greeting theo dữ liệu (ưu tiên từ trên xuống):
-	 *   có cả "over" và "forecast_over" -> "Có x khung đã vượt, y khung dự báo vượt target, xem nhé!"
-	 *     (badge trên chart là % DỰ BÁO nên khung chỉ dự báo vượt cũng đỏ – nói cả 2 số để khớp màn hình)
+	 *   có cả "over" và "forecast_over" -> "Có x + y khung dự báo vượt target, trong đó x khung đã vượt thực tế, xem nhé!"
+	 *     (badge trên chart là % DỰ BÁO nên khung chỉ dự báo vượt cũng đỏ – nói tổng để khớp màn hình và câu trả lời của trợ lý)
 	 *   chỉ có khung "over"          -> "Có x khung đã vượt target, xem nhé!"
 	 *   chỉ có khung "forecast_over" -> "Có x khung dự báo vượt, cần chú ý!"
 	 *   còn lại                      -> "Chi phí tháng này đang ổn!"
@@ -125,9 +125,8 @@ public class CostMonitoringSuggestionConditions {
 
 		if (over > 0 && forecastOver > 0) {
 			return en
-					? over + (over == 1 ? " chart is" : " charts are") + " already over target, "
-							+ forecastOver + " forecast to exceed – take a look!"
-					: "Có " + over + " khung đã vượt, " + forecastOver + " khung dự báo vượt target, xem nhé!";
+					? (over + forecastOver) + " charts are forecast to exceed target, " + over + " of them already over – take a look!"
+					: "Có " + (over + forecastOver) + " khung dự báo vượt target, trong đó " + over + " khung đã vượt thực tế, xem nhé!";
 		}
 
 		if (over > 0) {

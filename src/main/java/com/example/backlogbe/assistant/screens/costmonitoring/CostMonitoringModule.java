@@ -128,6 +128,13 @@ public class CostMonitoringModule implements ScreenModule {
 		return answerGuide.guide(question, params, lang);
 	}
 
+	// Câu nối tiếp ("phần đó", "tóm lại", "còn GUIDE thì sao") -> CostMonitoringFollowUp
+	@Override
+	public AnswerGuide answerGuide(String question, List<String> previousQuestions, Map<String, String> params, String lang) {
+		AnswerGuide followUp = CostMonitoringFollowUp.guide(question, previousQuestions, params, lang);
+		return followUp != null ? followUp : answerGuide.guide(question, params, lang);
+	}
+
 	// "Tháng 9 có gì bất thường?" -> template tổng quan / dự báo của tháng đó (test 2026-11-10 ext-17 / ext-68: 35–48 s qua LLM)
 	@Override
 	public AnswerGuide answerGuideForRange(String question, Map<String, String> params,

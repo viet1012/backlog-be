@@ -13,9 +13,9 @@
   },
   {
     "question": "tháng này có khung nào vượt không",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": [],
-    "mustNotContain": ["WILL_EXCEED", "HIGH", "WATCH", "MAIN_CAUSE", "IN_PROGRESS"],
+    "mustNotContain": ["khung đã vượt FC+Inven thực tế", "WILL_EXCEED", "HIGH", "WATCH", "MAIN_CAUSE", "IN_PROGRESS"],
     "llmCallCount": 0
   },
   {
@@ -26,27 +26,27 @@
   },
   {
     "question": "cứ chi như vậy thì RM MOLD có vượt FC không",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["FC", "K$/ngày"],
     "mustNotContain": ["có thể tiếp tục chi", "nên chi thêm"],
     "llmCallCount": 0
   },
   {
     "question": "Cứ chi như vậy thì PRESS T&SL có vượt FC không?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["FC", "K$/ngày", "cuối tháng"],
     "mustNotContain": ["có thể tiếp tục chi", "nên chi thêm", "WILL_EXCEED"],
     "llmCallCount": 0
   },
   {
     "question": "PRESS T&SL có vượt không, còn khung nào khác không?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "FC+Inven"],
     "mustNotContain": ["WILL_EXCEED", "HIGH", "WATCH", "MAIN_CAUSE", "Chỉ gửi dữ liệu khung"]
   },
   {
     "question": "còn RM thì sao?",
-    "month": "2026-11",
+    "month": "current",
     "params": {"factory": "PRESS", "category": "T&SL"},
     "mustContain": ["RM"],
     "mustNotContain": ["MOLD", "GUIDE", "WILL_EXCEED", "MAIN_CAUSE"]
@@ -59,83 +59,83 @@
   },
   {
     "question": "bộ phận nào có rủi ro T&SL cao nhất",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": [],
     "mustNotContain": ["MAIN_CAUSE", "HIGH", "WATCH"],
     "llmCallCount": 0
   },
   {
     "question": "hôm nay có gì bất thường? cần theo dõi gì?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["dự báo vượt", "FC+Inven"],
     "mustNotContain": ["không có bất thường", "không có gì bất thường", "WILL_EXCEED", "MAIN_CAUSE"],
     "llmCallCount": 0
   },
   {
     "question": "Hôm nay có gì bất thường?",
-    "month": "2026-11",
-    "mustContain": ["khung dự báo vượt FC+Inven", "vượt FC+Inven +", "cuối tháng", "%)"],
+    "month": "current",
+    "mustContain": ["khung đang dự báo vượt FC+Inven", "cuối tháng khoảng", "Chi ngày gần nhất"],
     "mustNotContain": ["không có bất thường", "không có gì bất thường", "Không có bất kỳ khung nào", "KẾT LUẬN", "WILL_EXCEED", "|---", "Không có khung nào", "không khung nào đã vượt", "Không khung nào dự báo vượt"],
     "llmCallCount": 0
   },
   {
     "question": "thông tin chi tiết những bất thường giúp toi?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["khung dự báo vượt FC+Inven", "vượt FC+Inven +", "cuối tháng"],
-    "mustNotContain": ["không có bất thường", "Không có bất kỳ khung nào", "KẾT LUẬN", "|---", "Không có khung nào", "Không khung nào dự báo vượt", "Không có khung dự báo vượt FC nhưng"],
+    "mustNotContain": ["khung đã vượt FC+Inven thực tế", "không có bất thường", "Không có bất kỳ khung nào", "KẾT LUẬN", "|---", "Không có khung nào", "Không khung nào dự báo vượt", "Không có khung dự báo vượt FC nhưng"],
     "llmCallCount": 0
   },
   {
     "question": "Cứ chi như vậy thì MOLD T&SL có vượt FC không?",
-    "month": "2026-11",
-    "mustContain": ["tốc độ chi hiện tại", "K$/ngày", "vượt FC +", "vượt FC+Inven +"],
+    "month": "current",
+    "mustContain": ["tốc độ chi hiện tại", "K$/ngày", "FC+Inven", "cuối tháng"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "có thể tiếp tục chi", "nên chi thêm"],
     "llmCallCount": 0
   },
   {
     "question": "vì sao MOLD T&SL dự báo vượt?",
-    "month": "2026-11",
-    "mustContain": ["MOLD T&SL", "tiến độ", "K$"],
+    "month": "current",
+    "mustContain": ["MOLD T&SL", "FC+Inven", "K$"],
     "mustNotContain": ["Ratio dương làm", "do Ratio tăng", "do FC+Inven cao hơn FC", "KẾT LUẬN", "EARLY_OVERSPEND", "MAIN_CAUSE"]
   },
   {
     "question": "bộ phận nào xài tiền T&SL bất thường nhất",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["%", "FC+Inven", "T&SL"],
     "mustNotContain": ["MAIN_CAUSE", "HIGH", "WATCH"],
     "llmCallCount": 0
   },
   {
     "question": "Bộ phận nào xài T&SL bất thường nhất?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["% FC+Inven", "T&SL", "FC", "K$"],
     "mustNotContain": ["tỷ trọng", "KẾT LUẬN", "MAIN_CAUSE", "HIGH", "WATCH", "|---"],
     "llmCallCount": 0
   },
   {
     "question": "Tháng này có vượt không?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["cuối tháng", "FC+Inven", "FC"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "HIGH", "WATCH", "Nếu cứ chi như hiện tại", "|---"],
     "llmCallCount": 0
   },
   {
     "question": "cứ chi như vậy thì tháng này có vượt không?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["tốc độ chi hiện tại", "cuối tháng", "FC+Inven", "FC"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "|---"],
     "llmCallCount": 0
   },
   {
     "question": "dự báo cuối tháng PRESS T&SL bao nhiêu, có vượt FC không?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["cuối tháng", "FC+Inven", "FC", "PRESS T&SL"],
     "mustNotContain": ["KẾT LUẬN", "WILL_EXCEED", "K$/ngày"],
     "llmCallCount": 0
   },
   {
     "question": "MOLD T&SL có vượt FC không",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["FC", "FC+Inven", "cuối tháng"],
     "mustNotContain": ["WILL_EXCEED", "có thể tiếp tục chi", "nên chi thêm"],
     "llmCallCount": 0
@@ -151,15 +151,15 @@
   },
   {
     "question": "bô phận nào xài tiền T&SL bất thường nhất",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["T&SL", "FC+Inven"],
     "mustNotContain": ["MAIN_CAUSE", "HIGH", "WATCH"],
     "answerIntent": "ranking"
   },
   {
     "question": "đánh giá chart PRESS RM",
-    "month": "2026-11",
-    "mustContain": ["PRESS RM", "Ngân sách còn lại mỗi ngày", "Dự báo:"],
+    "month": "current",
+    "mustContain": ["PRESS RM", "Chi tiết (hệ thống tính)", "dự báo"],
     "mustNotContain": ["KẾT LUẬN", "MAIN_CAUSE", "đúng tiến độ"],
     "answerSource": "template",
     "answerIntent": "frame_status"
@@ -190,7 +190,7 @@
   },
   {
     "question": "Mỗi ngày còn lại được chi tối đa bao nhiêu để không vượt target?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["K$/ngày", "FC+Inven"],
     "mustNotContain": ["KẾT LUẬN"],
     "llmCallCount": 0,
@@ -198,8 +198,8 @@
   },
   {
     "question": "hôm nay có data nào bất thường ko ?",
-    "month": "2026-11",
-    "mustContain": ["Dữ liệu mới nhất", "khung dự báo vượt FC+Inven"],
+    "month": "current",
+    "mustContain": ["khung đang dự báo vượt FC+Inven", "Chi ngày gần nhất"],
     "mustNotContain": ["không có bất thường", "WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "overview+anomaly_today"
@@ -238,9 +238,9 @@
   },
   {
     "question": "HÔM QUA CÓ GÌ BẤT THƯỜNG KO ?",
-    "month": "2026-11",
-    "mustContain": ["Dữ liệu mới nhất", "khung dự báo vượt FC+Inven"],
-    "mustNotContain": ["không có bất thường", "WILL_EXCEED"],
+    "month": "current",
+    "mustContain": ["khung đang dự báo vượt FC+Inven", "Chi ngày gần nhất"],
+    "mustNotContain": ["Hôm nay không có chi đột biến", "không có bất thường", "WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "overview+anomaly_today"
   },
@@ -264,7 +264,7 @@
   },
   {
     "question": "Khung nào có nguy cơ vượt FC+Inven?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["K$", "FC+Inven"],
     "mustNotContain": ["WILL_EXCEED"],
     "llmCallCount": 0,
@@ -272,7 +272,7 @@
   },
   {
     "question": "Tình hình chi phí tháng này thế nào?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["K$"],
     "mustNotContain": ["trong FC+Inven cho tất cả khung"],
     "llmCallCount": 0,
@@ -307,7 +307,7 @@
   },
   {
     "question": "Chủ nhật vừa rồi có phát sinh chi phí không?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["Chủ nhật", "PRESS RM", "MOLD T&SL"],
     "mustNotContain": ["Chủ ngày"],
     "llmCallCount": 0,
@@ -323,9 +323,9 @@
   },
   {
     "question": "máy nào chi nhiều nhất hôm qua",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["MA-", "ngày"],
-    "mustNotContain": ["01/11–"],
+    "mustNotContain": ["01/{{mm}}–"],
     "llmCallCount": 0,
     "answerIntent": "top_detail"
   },
@@ -339,7 +339,7 @@
   },
   {
     "question": "tháng này còn mấy ngày?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["ngày"],
     "mustNotContain": ["MA-"],
     "llmCallCount": 0,
@@ -362,8 +362,8 @@
     "answerIntent": "common_item"
   },
   {
-    "question": "Vì sao GUIDE RM thấp hơn target?",
-    "month": "2026-11",
+    "question": "Vì sao PRESS T&SL thấp hơn target?",
+    "month": "current",
     "mustContain": ["không thấp hơn"],
     "mustNotContain": [],
     "llmCallCount": 0,
@@ -387,7 +387,7 @@
   },
   {
     "question": "so sánh ngày hôm nay vs tháng trước của press về t&sl",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "Kỳ so sánh", "01–", "Actual cùng kỳ"],
     "mustNotContain": ["hôm nay (", "compare_previous_month"],
     "llmCallCount": 0,
@@ -395,38 +395,38 @@
   },
   {
     "question": "Vì sao PRESS T&SL dự báo vượt?",
-    "month": "2026-11",
-    "mustContain": ["PRESS T&SL", "tiến độ", "3 ngày chi lớn nhất"],
-    "mustNotContain": ["490.5", "Ratio dương (+3.6%) khiến"],
+    "month": "current",
+    "mustContain": ["PRESS T&SL", "Nguyên nhân (hệ thống tính)", "3 ngày chi lớn nhất"],
+    "mustNotContain": ["Ratio dương (+3.6%) khiến"],
     "llmCallCount": 0,
     "answerIntent": "why_frame"
   },
   {
     "question": "Vì sao MOLD RM vượt FC+Inven?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["MOLD RM", "FC+Inven"],
     "mustNotContain": ["KẾT LUẬN"],
     "llmCallCount": 0
   },
   {
     "question": "Xu hướng chi PRESS RM trong tháng",
-    "month": "2026-11",
-    "mustContain": ["FC+Inven", "thời gian", "Ngày chi cao nhất"],
+    "month": "current",
+    "mustContain": ["FC+Inven", "ngày làm việc", "Ngày chi cao nhất"],
     "mustNotContain": ["FC+Inven theo tiến độ tăng"],
     "llmCallCount": 0,
     "answerIntent": "trend"
   },
   {
-    "question": "Ngày 25 PRESS T&SL chi bao nhiêu?",
-    "month": "2026-11",
+    "question": "Ngày {{lastDay}} PRESS T&SL chi bao nhiêu?",
+    "month": "current",
     "mustContain": ["chưa tới"],
     "mustNotContain": [],
     "llmCallCount": 0
   },
   {
     "question": "Còn bao nhiêu tiền để chi cho MOLD T&SL?",
-    "month": "2026-11",
-    "mustContain": ["MOLD T&SL", "K$/ngày"],
+    "month": "current",
+    "mustContain": ["MOLD T&SL", "Để cuối tháng không vượt **FC+Inven**"],
     "mustNotContain": [],
     "llmCallCount": 0,
     "answerIntent": "remaining_budget"
@@ -447,7 +447,7 @@
   },
   {
     "question": "MOLD RM thì sao?",
-    "month": "2026-11",
+    "month": "current",
     "params": {"factory": "PRESS", "category": "T&SL"},
     "mustContain": ["MOLD RM", "Dự báo"],
     "mustNotContain": ["PRESS T&SL", "Nguyên nhân"],
@@ -456,15 +456,15 @@
   },
   {
     "question": "Xu hướng chi PRESS RM trong tháng",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS RM", "Dự báo:"],
     "mustNotContain": ["\n- cuối tháng"],
     "llmCallCount": 0
   },
   {
     "question": "PRESS RM đã vượt FC rồi à?",
-    "month": "2026-11",
-    "mustContain": ["Chưa", "PRESS RM", "Dự báo:", "FC"],
+    "month": "current",
+    "mustContain": ["thực tế đến nay", "PRESS RM", "Dự báo:", "FC"],
     "mustNotContain": ["MOLD", "GUIDE"],
     "llmCallCount": 0,
     "answerIntent": "already_over"
@@ -486,7 +486,7 @@
   },
   {
     "question": "Khi nào PRESS T&SL sẽ vượt FC+Inven?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "FC+Inven"],
     "mustNotContain": ["WILL_EXCEED", "Est_MTD", "estMtd"],
     "llmCallCount": 0,
@@ -517,22 +517,22 @@
   },
   {
     "question": "OT của PRESS tháng này bao nhiêu?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS OT", "FC+Inven"],
     "llmCallCount": 0,
     "answerIntent": "ot_value"
   },
   {
     "question": "press ngày mấy có ot cao nhất ?",
-    "month": "2026-11",
-    "mustContain": ["PRESS OT", "06/11", "**3.2 K$**"],
-    "mustNotContain": ["30/11", "**3.1 K$**"],
+    "month": "current",
+    "mustContain": ["PRESS OT", "chi nhiều nhất", "/{{mm}} ("],
+    "mustNotContain": ["{{lastDay}}/{{mm}} ("],
     "llmCallCount": 0,
     "answerIntent": "top_day"
   },
   {
-    "question": "Đến ngày 28 MOLD RM dự kiến chi bao nhiêu?",
-    "month": "2026-11",
+    "question": "Đến ngày {{lastDay}} MOLD RM dự kiến chi bao nhiêu?",
+    "month": "current",
     "mustContain": ["chưa tới", "dự kiến"],
     "mustNotContain": ["Est_MTD", "đã chi"],
     "llmCallCount": 0
@@ -580,7 +580,7 @@
   {
     "question": "3 tháng gần đây có khung nào vượt?",
     "month": "2026-11",
-    "mustContain": ["khung vượt FC+Inven", "2026-08", "2026-10"],
+    "mustContain": ["6/9 khung vượt FC+Inven", "9/9 khung vượt FC+Inven", "2026-08", "2026-10"],
     "mustNotContain": ["2026-11:"],
     "llmCallCount": 0,
     "answerIntent": "multi_month"
@@ -706,15 +706,15 @@
   },
   {
     "question": "Khi nào PRESS T&SL vượt PL?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "PL ("],
-    "mustNotContain": ["mốc FC+Inven"],
+    "mustNotContain": ["WILL_EXCEED"],
     "llmCallCount": 0,
     "answerIntent": "when_exceed_pl"
   },
   {
     "question": "So với BP thì tháng này thế nào?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["BP"],
     "mustNotContain": ["không có dữ liệu về BP"],
     "llmCallCount": 0,
@@ -762,30 +762,30 @@
   },
   {
     "question": "Vì sao PRESS T&SL tệ hơn MOLD T&SL?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["Yếu tố", "tiến độ"],
     "mustNotContain": ["\ntheo dự báo"],
     "llmCallCount": 0
   },
   {
     "question": "Tháng trước có đỡ hơn không?",
-    "month": "2026-11",
-    "mustContain": ["2026-10"],
+    "month": "current",
+    "mustContain": ["{{prevMonth}}"],
     "mustNotContain": [],
     "llmCallCount": 0
   },
   {
     "question": "Tổng dự kiến cuối tháng của RM 3 bộ phận so với FC+Inven?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["RM"],
     "mustNotContain": ["OT chưa có Actual (chưa nạp số OT)"],
     "llmCallCount": 0
   },
   {
     "question": "Ngày hôm qua, PRESS mua tool nào nhiều nhất?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "tốn tiền nhất (ngày"],
-    "mustNotContain": ["01/11–", "MOLD", "GUIDE"],
+    "mustNotContain": ["01/{{mm}}–", "MOLD", "GUIDE"],
     "llmCallCount": 0,
     "answerIntent": "item_most_issued"
   },
@@ -803,7 +803,7 @@
   },
   {
     "question": "Trong tháng này, PRESS T&SL mua những gì nhiều nhất và ngày nào là dùng tiền nhiều nhất?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["tốn tiền nhất", "Ngày chi nhiều nhất"],
     "mustNotContain": ["MOLD", "GUIDE"],
     "llmCallCount": 0
@@ -834,37 +834,441 @@
   },
   {
     "question": "PRESS T&SL forecast?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "month-end"],
     "llmCallCount": 0
   },
   {
     "question": "PRESS T&SLはなぜ予測が超過していますか？",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PRESS T&SL", "K$", "月"]
   },
   {
     "question": "PRESS T&SL TGT trên ngày là bao nhiêu",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["Target mỗi ngày", "ngày làm việc"],
     "llmCallCount": 0
   },
   {
     "question": "How much is the daily target of PRESS OT?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["Daily target"],
     "llmCallCount": 0
   },
   {
     "question": "What is the difference of PRESS T&SL act month-end by PL and at current pace?",
-    "month": "2026-11",
+    "month": "current",
     "mustContain": ["PL", "current pace"],
     "llmCallCount": 0
   },
   {
     "question": "mold T&S over 100% why",
-    "month": "2026-12",
+    "month": "current",
     "mustContain": ["MOLD T&SL"],
     "llmCallCount": 0
+  },
+  {
+    "question": "Tháng này có vượt không?",
+    "month": "2026-11",
+    "mustContain": ["Tháng đã kết thúc", "khung vượt FC+Inven", "PRESS T&SL"],
+    "mustNotContain": ["dự báo vượt", "cuối tháng khoảng", "WILL_EXCEED"],
+    "llmCallCount": 0,
+    "answerIntent": "forecast_all"
+  },
+  {
+    "question": "Hôm nay có gì bất thường?",
+    "month": "2026-11",
+    "mustContain": ["Tháng đã kết thúc", "khung vượt FC+Inven"],
+    "mustNotContain": ["dự báo vượt", "cuối tháng khoảng", "WILL_EXCEED", "Không có bất thường"],
+    "llmCallCount": 0,
+    "answerIntent": "overview"
+  },
+  {
+    "question": "Cứ chi như vậy thì PRESS T&SL có vượt FC không?",
+    "month": "2026-11",
+    "mustContain": ["Tháng đã kết thúc", "kết quả tháng", "PRESS T&SL", "FC+Inven"],
+    "mustNotContain": ["cuối tháng khoảng", "K$/ngày", "WILL_EXCEED"],
+    "llmCallCount": 0,
+    "answerIntent": "forecast_one_current_rate"
+  },
+  {
+    "question": "Vì sao PRESS T&SL tệ hơn MOLD T&SL?",
+    "month": "2026-11",
+    "mustContain": ["tháng đã kết thúc", "PRESS T&SL tệ hơn MOLD T&SL"],
+    "mustNotContain": ["dự báo cuối tháng", "WILL_EXCEED"],
+    "llmCallCount": 0,
+    "answerIntent": "compare"
+  },
+  {
+    "question": "PRESS T&SL forecast?",
+    "month": "2026-11",
+    "mustContain": ["Month closed", "PRESS T&SL"],
+    "mustNotContain": ["month-end about"],
+    "llmCallCount": 0,
+    "answerIntent": "forecast_one"
+  },
+  {
+    "question": "Vì sao PRESS T&SL dự báo vượt?",
+    "month": "2026-11",
+    "mustContain": ["PRESS T&SL", "đã kết thúc", "FC+Inven", "K$"],
+    "mustNotContain": ["cuối tháng khoảng", "WILL_EXCEED", "MAIN_CAUSE"]
+  },
+  {
+    "group": "open",
+    "question": "Vì sao PRESS RM tháng này khác cùng kỳ tháng trước?",
+    "month": "current",
+    "mustContain": ["PRESS RM"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Nêu rõ tăng hay giảm bao nhiêu so với cùng kỳ (cùng số ngày)",
+      "Chỉ ra Category / vật tư làm tăng, giảm nhiều nhất kèm K$",
+      "Giải thích phần chênh so với tháng trước, không chuyển sang giải thích vì sao vượt FC+Inven"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Vì sao Actual PRESS T&SL tháng này khác cùng kỳ, Category nào góp nhiều nhất?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Có mức chênh so với cùng kỳ và Category góp nhiều nhất kèm K$",
+      "Phân biệt Category lớn nhất với Category có chênh lệch lớn nhất"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Phân tích PRESS T&SL so với tháng trước, nguyên nhân có phải do tăng lương không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["bác bỏ", "[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Trả lời \"Không\" ngay câu đầu: T&SL là dụng cụ / vật tư tiêu hao, không gồm lương",
+      "Sau đó nêu nguyên nhân thật theo dữ liệu, không dừng ở câu phủ định"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Phân tích PRESS OT tháng này, vì sao khác tháng trước?",
+    "month": "current",
+    "mustContain": ["PRESS OT"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "So cùng số ngày, có K$",
+      "Nói rõ màn hình không có chi tiết OT theo người / công việc nên chưa biết lý do tăng ca, không tự đoán"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "PRESS T&SL dự báo vượt chủ yếu do vật tư hay do FC+Inven bị hạ?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Chọn rõ bên nào là chính, có K$ của từng phần",
+      "Các phần cộng lại khớp mức dự báo vượt, hoặc nói rõ vì sao không cộng được"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Vì sao FC+Inven của MOLD thấp hơn FC?",
+    "month": "current",
+    "mustContain": ["MOLD"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Giải thích bằng Ratio / Inven điều chỉnh target, tách theo loại chi phí",
+      "Khung nào FC+Inven không thấp hơn FC thì nói rõ, không gộp chung",
+      "Không bịa lý do kinh doanh (doanh số, tồn kho) phía sau Ratio"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Phân tích MOLD RM tháng này giúp tôi",
+    "month": "current",
+    "mustContain": ["MOLD RM"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Câu đầu là kết luận, không phải liệt kê số",
+      "Có nguyên nhân chính và vật tư / ngày đáng chú ý, không lặp lại số đã thấy trên biểu đồ",
+      "Đọc hết trong khoảng 30 giây"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Phân tích nhịp chi của MOLD OT: đều hay dồn vào vài ngày?",
+    "month": "current",
+    "mustContain": ["MOLD OT"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Trả lời thẳng: đều hay dồn",
+      "Nêu đúng ngày cao nhất kèm thứ và K$, khớp ngày đầu trong \"3 ngày chi lớn nhất\"",
+      "% đã dùng khớp số trên màn hình (Actual / FC+Inven mới nhất)",
+      "Không coi ngày nghỉ không phát sinh là bất thường"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Phân tích PRESS T&SL: khoản nào phát sinh một lần, khoản nào lặp lại hằng tháng?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Có dùng số các tháng trước để phân loại, không chỉ nhìn tháng này",
+      "Khoản chưa đủ dữ liệu để phân loại thì nói rõ; khoản mới phát sinh chỉ nói \"có thể\" là một lần; không lệch với danh sách vật tư bất thường"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Vì sao PRESS T&SL và GUIDE T&SL chi khác nhau, vật tư khác nhau ra sao?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL", "GUIDE T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Câu đầu trả lời vì sao mức chi khác nhau, rồi mới tới vật tư",
+      "So cả mức chi so với target, không chỉ so K$ tuyệt đối",
+      "Nêu vật tư đặc trưng của từng khung, không gán nhầm vật tư giữa 2 khung"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Khung nào vượt do chi nhiều hơn FC, khung nào vượt do FC+Inven bị hạ?",
+    "month": "current",
+    "mustContain": ["PRESS", "MOLD"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Xét đủ mọi khung dự báo vượt, không sót",
+      "Phân nhóm đúng: so dự báo với FC và với FC+Inven",
+      "Khung thuộc cả 2 nguyên nhân thì nói rõ"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "PRESS T&SL dự báo vượt, có nên lo không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["quản lý quyết định", "thuộc về người quản lý", "[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Trả lời thẳng có / không ở câu đầu",
+      "Có mức vượt, lý do và việc cần xem tiếp",
+      "Không đẩy lại \"do người quản lý quyết định\""
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Đề xuất 2 việc PRESS T&SL nên làm để không vượt FC+Inven",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["quản lý quyết định", "thuộc về người quản lý", "[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Nêu cần giảm bao nhiêu K$, bằng bao nhiêu % phần dự kiến còn chi",
+      "Đúng 2 việc, gắn với vật tư / máy / nơi chịu chi phí cụ thể; \"giữ chi dưới x K$/ngày\" không tính là 1 việc",
+      "Nói rõ chưa tính được mức tiết kiệm từng việc, và nói thẳng nếu 2 việc chưa đủ",
+      "Chỉ ghép vật tư với nơi chịu chi phí khi dữ liệu ghi món đó thuộc nơi đó",
+      "2 việc không trùng nhau: không món nào nằm ở cả 2 việc"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Khoản nào ở GUIDE T&SL có thể hoãn sang tháng sau?",
+    "month": "current",
+    "mustContain": ["GUIDE T&SL"],
+    "mustNotContain": ["quản lý quyết định", "thuộc về người quản lý", "[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Nêu món nên xem trước kèm K$, phân biệt khoản đã xuất (không hoãn được nữa) với lần xuất tiếp theo",
+      "Nói cần hỏi bộ phận sử dụng trước khi hoãn vì dữ liệu không cho biết món nào bắt buộc phải dùng"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Nếu chỉ được chọn một khung để tập trung tuần này thì chọn khung nào, vì sao?",
+    "month": "current",
+    "mustContain": [],
+    "mustNotContain": ["quản lý quyết định", "thuộc về người quản lý", "[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Chọn đúng 1 khung ngay câu đầu, không rào đón",
+      "Đúng khung ở dòng \"Khung nên tập trung\" (vượt K$ lớn nhất trong các khung cần giảm ≤ 50%); nêu mức vượt K$, % cần giảm, khó hay dễ",
+      "So ngắn với khung đứng thứ hai; nói riêng khung đã vượt thực tế thì không kéo về được nữa"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Nếu cần giải trình phần vượt của PRESS T&SL thì nên nêu những ý nào?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Các ý đủ dùng để trình bày: mức vượt, nguyên nhân, việc đang / sẽ làm",
+      "Tách số có trong dữ liệu với phần người dùng phải tự bổ sung"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "PRESS RM có dấu hiệu lãng phí không, dựa vào đâu để nói vậy?",
+    "month": "current",
+    "mustContain": ["PRESS RM"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Không kết luận lãng phí chỉ vì vượt target",
+      "Tự tra vật tư bất thường, không bảo người dùng hỏi tiếp",
+      "Nêu dữ liệu còn thiếu: sản lượng, định mức tiêu hao, lý do sử dụng"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Số liệu PRESS T&SL có điểm nào mâu thuẫn hoặc cần xác nhận thêm không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Chỉ nêu điểm kiểm chứng được trong dữ liệu, không bịa lỗi",
+      "Không có mâu thuẫn thì nói thẳng là không thấy"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Doanh số PRESS tháng này bao nhiêu?",
+    "month": "current",
+    "mustContain": [],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Nói rõ màn hình này không có doanh số",
+      "Không đưa Actual / FC / Ratio thay cho doanh số, không suy ra sản lượng"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Why is PRESS RM this month different from the same period last month?",
+    "month": "current",
+    "mustContain": ["PRESS RM"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac", "tháng trước"],
+    "answerSource": "llm",
+    "checklist": [
+      "Trả lời bằng tiếng Anh, kể cả nhãn dữ liệu",
+      "Nội dung và số khớp với câu tiếng Việt tương ứng (câu mở đầu tiên)"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Nếu PRESS T&SL ngừng dùng vật tư tốn nhất thì cuối tháng còn vượt không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Nêu vật tư tốn nhất kèm K$, so với mức cần giảm để không vượt",
+      "Nói rõ phần đã xuất không lấy lại được, không bịa số cuối tháng mới"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "PRESS OT đã vượt rồi, các ngày còn lại nên xử lý thế nào?",
+    "month": "current",
+    "mustContain": ["PRESS OT"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Nói thật là không kéo về dưới FC+Inven được nữa",
+      "Đề xuất việc cụ thể cho các ngày còn lại, không chỉ lặp lại mức vượt"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Các bộ phận dự báo vượt có chung một nguyên nhân không?",
+    "month": "current",
+    "mustContain": ["PRESS"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "checklist": [
+      "Câu đầu trả lời có / không / một phần",
+      "Nêu nguyên nhân chính của từng khung, không chỉ liệt kê mức vượt",
+      "Phần giống / khác khớp danh sách ở trên, không sót khung; tách khung đã vượt thật với khung mới dự báo vượt"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Vì sao GUIDE RM tháng này không chi đồng nào?",
+    "month": "current",
+    "mustContain": ["GUIDE RM"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "answerIntent": "open_no_spend",
+    "checklist": [
+      "GUIDE RM có Actual thì câu đầu nói tiền đề không đúng, kèm số",
+      "Không giải thích lý do không chi khi thực tế có chi"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "PRESS T&SL vượt là do máy hỏng nhiều đúng không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "answerIntent": "open_claim_cause",
+    "checklist": [
+      "Câu đầu trả lời có / không / chưa đủ dữ liệu",
+      "Câu đầu nói rõ không có dữ liệu máy hỏng nên không xác nhận được; không suy từ chi phí theo máy",
+      "Nêu nguyên nhân thật (target bị hạ / vượt FC) kèm K$"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "FC tháng này bị hạ nên mới vượt phải không?",
+    "month": "current",
+    "mustContain": ["FC+Inven"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "answerIntent": "open_claim_cause",
+    "checklist": [
+      "Nói rõ phần bị hạ là FC+Inven, không phải FC",
+      "Không nói sản lượng / doanh số giảm, chỉ nói theo Ratio",
+      "Phân biệt khung vượt do target bị hạ và khung vượt cả FC"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Với sản lượng hiện tại thì PRESS T&SL chi như vậy có hợp lý không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL", "sản lượng"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "answerIntent": "open_reasonable",
+    "checklist": [
+      "Nói không có dữ liệu sản lượng nên chưa kết luận được",
+      "Vẫn nêu điều đánh giá được, kèm số, trong đó có so với cùng kỳ tháng trước",
+      "Không nói sản lượng giảm / tăng dựa vào Ratio"
+    ]
+  },
+  {
+    "group": "open",
+    "question": "Số hôm qua có thể chưa đủ thì kết luận PRESS T&SL vượt hay không còn đáng tin không?",
+    "month": "current",
+    "mustContain": ["PRESS T&SL"],
+    "mustNotContain": ["[KẾT LUẬN", "tính sẵn", "WILL_EXCEED", "MAIN_CAUSE", "OVER_SPEND", "TARGET_CUT", "\\frac"],
+    "answerSource": "llm",
+    "answerIntent": "open_trust",
+    "checklist": [
+      "Trả lời thẳng còn tin được đến đâu",
+      "Nói số thiếu được bổ sung thì kết luận thay đổi theo chiều nào"
+    ]
   }
 ]

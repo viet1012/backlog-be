@@ -256,7 +256,7 @@ public class CostMonitoringChartBuilder {
 	// NGUYÊN NHÂN (thẻ "vì sao"): phần vượt FC+Inven = chi vượt FC + target bị hạ → nói từng phần bằng lời,
 	// phần đóng góp lớn hơn đứng trước; cuối cùng là các ngày chi lớn nhất.
 	//   Chi vượt FC  : tốc độ chi / ngày làm việc so với mức FC / ngày, ngày lũy kế vượt FC
-	//   Target bị hạ : FC+Inven = FC × (1 + Ratio), Ratio âm (target co giãn theo sales & tồn kho)
+	//   Target bị hạ : FC+Inven = FC × (1 + Ratio), Ratio âm (chỉ nói "theo Ratio", không suy ra sản lượng)
 	// =========================================================
 
 	private static final java.time.format.DateTimeFormatter DDMM = java.time.format.DateTimeFormatter.ofPattern("dd/MM");
@@ -324,7 +324,7 @@ public class CostMonitoringChartBuilder {
 			double ratio = (fluct / fc - 1) * 100;
 			list.add(new Reason(targetCut, t(lang, "**Target bị hạ ", "**Target cut by ") + CmText.k1(targetCut) + "**"
 					+ t(lang, " – Ratio ", " – Ratio ") + String.format(Locale.ROOT, "%+.1f%%", ratio)
-					+ t(lang, " (co giãn theo sales & tồn kho) kéo FC+Inven xuống ", " (flexes with sales & inventory) brings FC+Inven down to ")
+					+ t(lang, " kéo FC+Inven xuống ", " brings FC+Inven down to ")
 					+ CmText.k1(fluct) + t(lang, ", thấp hơn FC ", ", below FC ") + CmText.k1(fc)
 					+ (over && overFluctSince != null
 							? t(lang, " → Actual vượt FC+Inven từ ngày ", " → Actual above FC+Inven since ") + DDMM.format(overFluctSince)

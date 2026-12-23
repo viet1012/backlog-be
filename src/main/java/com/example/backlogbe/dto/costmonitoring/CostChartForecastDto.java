@@ -4,7 +4,8 @@ package com.example.backlogbe.dto.costmonitoring;
  * Dự báo / trạng thái của 1 khung do BE tính (CostMonitoringAssessment) – FE hiển thị, không tự tính.
  * Đơn vị K$; mọi phần chênh / % tính từ số đã làm tròn 1 chữ số; % có 1 chữ số thập phân khi FE làm tròn.
  *
- * status (CHÍNH, banner "N khung dự báo vượt" / greeting /suggestions đếm theo field này):
+ * status (CHÍNH). Số "N khung dự báo vượt" trong trợ lý / greeting /suggestions = OVER + WILL_EXCEED (khung đã vượt là một
+ *   phần của N); banner FE nên đếm giống vậy (cần xác nhận ở repo FE):
  *   OVER         Actual > Fluct (đã vượt thực tế)
  *   WILL_EXCEED  chưa vượt, estimateEom > Fluct (dự báo vượt)
  *   WITHIN       chưa vượt, estimateEom ≤ Fluct

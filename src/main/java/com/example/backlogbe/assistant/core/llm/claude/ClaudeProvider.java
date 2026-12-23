@@ -5,6 +5,7 @@ import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.example.backlogbe.assistant.core.config.AssistantProperties;
 import com.example.backlogbe.assistant.core.llm.LlmCircuitBreaker;
 import com.example.backlogbe.assistant.core.llm.LlmClient;
+import com.example.backlogbe.assistant.core.llm.LlmConcurrencyLimiter;
 import com.example.backlogbe.logging.RequestTiming;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +36,8 @@ public class ClaudeProvider {
 	private final ClaudeUsageRepository usageRepository;
 	private final ObjectMapper objectMapper;
 	private final LlmCircuitBreaker circuitBreaker;
+	// Suất riêng: câu hỏi Claude không chiếm suất của LLM nội bộ
+	private final LlmConcurrencyLimiter concurrencyLimiter;
 
 	// null = tắt hoặc thiếu cấu hình
 	private final AnthropicClient client;
@@ -50,6 +53,7 @@ public class ClaudeProvider {
 		this.usageRepository = usageRepository;
 		this.objectMapper = objectMapper;
 		this.circuitBreaker = new LlmCircuitBreaker("claude", properties);
+		this.concurrencyLimiter = new LlmConcurrencyLimiter(config.getMaxConcurrent(), properties);
 		this.client = createClient();
 	}
 
@@ -76,6 +80,10 @@ public class ClaudeProvider {
 
 	public LlmCircuitBreaker circuitBreaker() {
 		return circuitBreaker;
+	}
+
+	public LlmConcurrencyLimiter concurrencyLimiter() {
+		return concurrencyLimiter;
 	}
 
 	private boolean withinBudget() {

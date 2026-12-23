@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,7 +29,9 @@ import java.util.Map;
 // Đọc resources/assistant/screens/{screenKey}/eval.json, hỏi lần lượt từng câu qua ChatOrchestrator
 // (cùng luồng với /api/assistant/chat, không qua rate limit), so câu trả lời với
 // mustContain / mustNotContain (không phân biệt hoa thường) và kỳ vọng (nếu có) llmCallCount / answerSource /
-// answerIntent (đọc từ audit trace của câu đó).
+// answerIntent (đọc từ audit trace của câu đó). month "current" và biến {{...}}: EvalMonthResolver.
+// Nhóm câu (group): mặc định chỉ chạy câu không ghi nhóm; câu hỏi mở (group "open") chạy riêng vì tốn lượt gọi LLM
+// và cần người đọc chấm theo checklist.
 // Không phải unit test: gọi LLM thật, chạy tuần tự nên có thể mất vài phút.
 // =========================================================
 @Slf4j
@@ -40,21 +43,35 @@ public class AssistantEvalService {
 	private static final String EVAL_PATH = "assistant/screens/%s/eval.json";
 	private static final String LANG = "vi";
 
+	// ?group=all: mọi câu, kể cả câu có nhóm
+	private static final String GROUP_ALL = "all";
+
 	// UserId trong claude.audit_log khi assistant.claude.enabled=true (quy ước job tự động: SYSTEM:<tên job>)
 	private static final String EVAL_USER_ID = "SYSTEM:eval";
 
 	private final ChatOrchestrator chatOrchestrator;
 	private final ObjectMapper objectMapper;
 
-	public EvalReport run(String screenKey) {
+	// group: null / rỗng = câu không ghi nhóm; "all" = tất cả; khác = đúng nhóm đó
+	public EvalReport run(String screenKey, String group) {
 
 		List<EvalCase> cases = loadCases(screenKey);
 		List<EvalResult> results = new ArrayList<>();
 
+		// Lấy 1 lần: cả lượt eval dùng cùng 1 tháng
+		YearMonth currentMonth = YearMonth.now();
+
 		long start = System.nanoTime();
 
 		for (int i = 0; i < cases.size(); i++) {
-			results.add(runCase(screenKey, i + 1, cases.get(i)));
+			// index = thứ tự trong eval.json, không đổi khi chỉ chạy 1 nhóm
+			if (inGroup(cases.get(i), group)) {
+				results.add(runCase(screenKey, i + 1, cases.get(i), currentMonth));
+			}
+		}
+
+		if (results.isEmpty() && !cases.isEmpty()) {
+			throw new IllegalArgumentException("No eval case in group: " + group);
 		}
 
 		int passed = (int) results.stream().filter(EvalResult::pass).count();
@@ -71,13 +88,23 @@ public class AssistantEvalService {
 		);
 	}
 
-	private EvalResult runCase(String screenKey, int index, EvalCase c) {
+	private static boolean inGroup(EvalCase c, String group) {
+		if (GROUP_ALL.equals(group)) {
+			return true;
+		}
+		boolean noGroup = c.group() == null || c.group().isBlank();
+		return group == null || group.isBlank() ? noGroup : group.equals(c.group());
+	}
+
+	private EvalResult runCase(String screenKey, int index, EvalCase raw, YearMonth currentMonth) {
 
 		long start = System.nanoTime();
 		AssistantAuditTrace trace = new AssistantAuditTrace(AssistantAuditTrace.SOURCE_EVAL, null);
 		trace.verifiedUserId(EVAL_USER_ID);
 
 		try {
+			EvalCase c = EvalMonthResolver.resolve(raw, currentMonth);
+
 			Map<String, String> params = new HashMap<>(c.params() != null ? c.params() : Map.of());
 			if (c.month() != null && !c.month().isBlank()) {
 				params.put("month", c.month());
@@ -88,7 +115,8 @@ public class AssistantEvalService {
 					params,
 					c.question(),
 					List.of(),
-					LANG
+					LANG,
+					null
 			), trace);
 
 			String answer = response.answer() != null ? response.answer() : "";
@@ -129,17 +157,19 @@ public class AssistantEvalService {
 					missing.isEmpty() && unexpected.isEmpty() && mismatches.isEmpty(),
 					missing, unexpected, answer, tools, null,
 					elapsedMs(start),
-					trace.llmCallCount(), trace.answerSource(), trace.answerIntent(), mismatches
+					trace.llmCallCount(), trace.answerSource(), trace.answerIntent(), mismatches,
+					c.group(), trace.usedModel(), trace.usedEffort(), trace.modelToolNames(), nullToEmpty(c.checklist())
 			);
 
 		} catch (RuntimeException e) {
-			// Lỗi 1 câu (LLM bận, timeout, 400...) không dừng cả lượt eval
+			// Lỗi 1 câu (LLM bận, timeout, 400, case khai báo sai...) không dừng cả lượt eval
 			return new EvalResult(
-					index, c.question(), c.month(),
+					index, raw.question(), raw.month(),
 					false, List.of(), List.of(), null, List.of(),
 					e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : ""),
 					elapsedMs(start),
-					trace.llmCallCount(), trace.answerSource(), trace.answerIntent(), List.of()
+					trace.llmCallCount(), trace.answerSource(), trace.answerIntent(), List.of(),
+					raw.group(), trace.usedModel(), trace.usedEffort(), trace.modelToolNames(), nullToEmpty(raw.checklist())
 			);
 		}
 	}

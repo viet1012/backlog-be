@@ -18,6 +18,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 //   mode=item          : 1 vật tư (code bắt buộc): ngày xuất nhiều nhất, thứ hay xuất, các tháng trước, đơn giá theo tháng
 //   mode=price_changes : vật tư đổi đơn giá ≥ 10% so với TB 3 tháng trước, xếp theo K$ ảnh hưởng
 //   mode=anomalies     : tăng giá đột ngột, xuất tăng vọt, mã mới, dòng xuất lớn đơn lẻ
+//   mode=recurring     : top 10 vật tư theo K$ tháng này: lặp lại hằng tháng / không đều / mới phát sinh, kèm K$ từng tháng trước
 // Dùng chung phần tính / định dạng với câu trả lời template CostMonitoringItemAnswers (cùng số).
 // =========================================================
 @Component
@@ -25,7 +26,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 public class ItemInsightTool implements AssistantTool {
 
 	private static final List<String> COSTS = List.of("T&SL", "RM");
-	private static final List<String> MODES = List.of("most_issued", "item", "price_changes", "anomalies");
+	private static final List<String> MODES = List.of("most_issued", "item", "price_changes", "anomalies", "recurring");
 
 	private final CostMonitoringItemAnswers items;
 
@@ -38,7 +39,8 @@ public class ItemInsightTool implements AssistantTool {
 	public String description() {
 		return "Phân tích chi tiết vật tư của 1 khung T&SL hoặc RM từ dòng xuất kho (tháng đang xem, so với 3 tháng trước): "
 				+ "most_issued = vật tư xuất / mua nhiều lần nhất; item = 1 mã vật tư (xuất ngày nào, đơn giá theo tháng); "
-				+ "price_changes = vật tư đổi đơn giá; anomalies = vật tư bất thường. Không áp dụng cho OT.";
+				+ "price_changes = vật tư đổi đơn giá; anomalies = vật tư bất thường; "
+				+ "recurring = khoản phát sinh một lần hay lặp lại hằng tháng. Không áp dụng cho OT.";
 	}
 
 	@Override
@@ -78,6 +80,7 @@ public class ItemInsightTool implements AssistantTool {
 			}
 			case "price_changes" -> result = items.priceChanges(frames, screenParams, lang);
 			case "anomalies" -> result = items.anomalies(frames, screenParams, lang);
+			case "recurring" -> result = items.recurring(frames, screenParams, lang);
 			default -> result = items.mostIssued(frames, screenParams, lang);
 		}
 

@@ -2,7 +2,6 @@ package com.example.backlogbe.assistant.screens.costmonitoring;
 
 import com.example.backlogbe.assistant.core.tool.AssistantTool;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
-import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemAmountDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostLineDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopItemDto;
@@ -33,7 +32,9 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 //     "Theo tiến độ nên chi" = Fluct × ngày làm việc đã qua / ngày làm việc cả tháng (CostMonitoringAssessment.paceTarget)
 //     "Chi vượt tiến độ" (ExcessVsPace) = Act − Theo tiến độ nên chi
 //       (= phần dự báo vượt khi Forecast tính theo Fluct)
-//     Kết luận chính: EARLY_OVERSPEND (> 0) | ON_TRACK (≤ 0). Không xuất TargetCut / OverFC.
+//     Kết luận chính: dự báo vượt -> "Chưa vượt thực tế; dự báo vượt do …" (CmText.overCause, tách target bị hạ / vượt FC);
+//       không dự báo vượt -> EARLY_OVERSPEND (> 0) | ON_TRACK (≤ 0).
+//     "Chi so với tiến độ FC" = Act − FC × phần ngày làm việc đã qua: tiến độ khi chưa tính phần target bị hạ.
 //
 //   OVER (Act > Fluct):
 //     Gap = Act − Fluct = TargetCut (FC − Fluct) + OverFC (Act − FC)
@@ -67,8 +68,9 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 // RM, T&SL: so cùng kỳ tháng trước theo Category và theo vật tư (Code + Text):
 //   top 5 tăng mạnh nhất, top 3 giảm mạnh nhất:
 //   tên|tháng này|cùng kỳ tháng trước|chênh (K$)|chênh / Actual (%)
-//   Tỷ lệ giải thích (Coverage) = tổng mức tăng top 5 vật tư / mức chênh cần giải thích × 100
-//     (mức chênh = Chi vượt tiến độ ở IN_PROGRESS, Gap ở OVER)
+//   Tổng mức tăng của 5 vật tư tăng mạnh nhất (so cùng kỳ). Không chia cho Chi vượt tiến độ / Phần vượt FC+Inven:
+//     2 số đo so với 2 mốc khác nhau (tháng trước và target) nên tỷ lệ đó không có nghĩa (test câu mở 2026-12-23).
+//   Chênh so với PL (cả tháng): chỉ khi tháng đã kết thúc hoặc Actual đã vượt PL; giữa tháng luôn âm nên dễ hiểu nhầm.
 //   Kỳ so sánh: ngày 1 -> ngày có Actual mới nhất của khung (cùng mốc với Act).
 // Dòng cuối: tổng chi phí trực tiếp (bảng chi tiết) và Act − trực tiếp
 //   (= chi phí phân bổ F2/HT2/HT-G + điều chỉnh).
@@ -109,10 +111,10 @@ public class ExplainVarianceTool implements AssistantTool {
 	private static final int TOP_INCREASE_ALL = 3;
 	private static final int MAX_RESULT_LENGTH_ALL = 5000;
 
-	// div=ALL + summary=true (pre-fetch câu hỏi tổng quan): ≤ 1200 ký tự / loại chi phí
-	// (tối đa 3 loại ≈ 3600 ký tự ≈ 1.5k token)
+	// div=ALL + summary=true (pre-fetch câu hỏi tổng quan): ≤ 1500 ký tự / loại chi phí
+	// (tối đa 3 loại ≈ 4500 ký tự ≈ 1.9k token)
 	static final String ARG_SUMMARY = "summary";
-	private static final int MAX_RESULT_LENGTH_SUMMARY = 1200;
+	private static final int MAX_RESULT_LENGTH_SUMMARY = 1500;
 
 	private final CostMonitoringSnapshotLoader loader;
 	private final CostTopItemsRepository repository;
@@ -245,6 +247,8 @@ public class ExplainVarianceTool implements AssistantTool {
 				sb.append(t(lang, "|Dự báo=chưa có", "|Forecast=n/a"));
 			}
 
+			sb.append(CmText.overCausePart(a, lang));
+
 			if (CostMonitoringAssessment.MODE_OVER.equals(a.mode()) && !a.closed()) {
 				sb.append(t(lang, "|Đã vượt FC+Inven thực tế", "|Already above FC+Inven"));
 			}
@@ -301,7 +305,7 @@ public class ExplainVarianceTool implements AssistantTool {
 		// Đặt ngay đầu (trước phân tích) để không bị cắt khi kết quả dài; tháng đã kết thúc -> trống
 		appendProjected(sb, a, snapshot.workingDays(), lang);
 
-		CoverageBase coverage = appendAnalysis(sb, a, chart, d, n, lang);
+		appendAnalysis(sb, a, chart, lang);
 
 		if (a.closed()) {
 			// Tháng đã kết thúc: chỉ kết quả tháng, không tiến độ / dự báo / rủi ro / kịch bản
@@ -340,7 +344,7 @@ public class ExplainVarianceTool implements AssistantTool {
 
 		if (DETAIL_COSTS.contains(cost)) {
 			appendUnusual(sb, snapshot, chart, div, cost, a, lang);
-			appendDetail(sb, snapshot, chart, div, cost, act, coverage.value(), coverage.label(), lang);
+			appendDetail(sb, snapshot, chart, div, cost, act, lang);
 		} else {
 			sb.append(t(lang, "Chi tiết vật tư: không có (OT)", "Item detail: none (OT)"));
 		}
@@ -396,7 +400,7 @@ public class ExplainVarianceTool implements AssistantTool {
 
 			appendProjected(sb, a, snapshot.workingDays(), lang);
 
-			appendAnalysis(sb, a, chart, d, n, lang);
+			appendAnalysis(sb, a, chart, lang);
 
 			if (a.closed()) {
 				sb.append(t(lang, "Kết quả tháng=", "Month result=")).append(CmText.monthResult(a, lang))
@@ -659,16 +663,10 @@ public class ExplainVarianceTool implements AssistantTool {
 	// PHÂN TÍCH THEO CHẾ ĐỘ (dùng chung 1 bộ phận / ALL)
 	// =========================================================
 
-	// Mẫu số của tỷ lệ giải thích: Chi vượt tiến độ (IN_PROGRESS) hoặc Phần vượt Fluct (OVER)
-	private record CoverageBase(Double value, String label) {
-	}
-
-	private static CoverageBase appendAnalysis(
+	private static void appendAnalysis(
 			StringBuilder sb,
 			CostMonitoringAssessment a,
 			CostChartDto chart,
-			int d,
-			int n,
 			String lang
 	) {
 
@@ -677,21 +675,25 @@ public class ExplainVarianceTool implements AssistantTool {
 		Double act = a.act();
 		Double fluct = a.fluct();
 
-		String diffVsPl = CmText.signedK(CmText.subR1(act, pl),
+		Double vsPl = CmText.subR1(act, pl);
+		String diffVsPl = CmText.signedK(vsPl,
 				t(lang, "cao hơn PL", "above PL"),
 				t(lang, "thấp hơn PL", "below PL"));
-
-		Double coverageBase = null;
-		String coverageBaseLabel = null;
 
 		if (CostMonitoringAssessment.MODE_IN_PROGRESS.equals(a.mode())) {
 
 			Double excess = a.excessVsPace();
 			Double shouldSpend = a.paceTarget();
 			String cause = excess == null ? CAUSE_NO_DATA : excess > 0 ? CAUSE_EARLY_OVERSPEND : CAUSE_ON_TRACK;
+			// Dự báo vượt: nguyên nhân = tách phần vượt; "chi nhanh hơn tiến độ" đo theo FC+Inven đã bị hạ nên không tự nó là nguyên nhân
+			String overCause = CmText.overCause(a, lang);
+			String conclusion = overCause != null
+					? t(lang, "Chưa vượt thực tế; dự báo vượt do ", "Not over yet; forecast excess due to ") + overCause
+					: CmText.mainCause(cause, lang);
+			Double vsFcPace = CmText.subR1(act, CostMonitoringAssessment.paceTarget(fc, a.pace()));
 
 			sb.append(t(lang, "Chế độ phân tích=", "Analysis mode=")).append(CmText.mode(a.mode(), lang))
-					.append(t(lang, "|Kết luận chính=", "|Main cause=")).append(CmText.mainCause(cause, lang))
+					.append(t(lang, "|Kết luận chính=", "|Main cause=")).append(conclusion)
 					.append('\n');
 
 			sb.append(t(lang, "Theo tiến độ nên chi=", "Should have spent by pace=")).append(CmText.k1(shouldSpend))
@@ -699,11 +701,9 @@ public class ExplainVarianceTool implements AssistantTool {
 					.append(CmText.signedK(excess,
 							t(lang, "chi nhiều hơn tiến độ", "spending ahead of pace"),
 							t(lang, "chi ít hơn tiến độ", "spending behind pace")))
-					.append(t(lang, "|Chênh so với PL=", "|Difference vs PL=")).append(diffVsPl)
+					.append(t(lang, "|Chi so với tiến độ FC (chưa tính target bị hạ)=", "|Spending vs FC pace (before the target cut)="))
+					.append(CmText.signedK(vsFcPace))
 					.append('\n');
-
-			coverageBase = excess;
-			coverageBaseLabel = t(lang, "so với Chi vượt tiến độ", "of Excess vs pace");
 
 		} else if (CostMonitoringAssessment.MODE_OVER.equals(a.mode())) {
 
@@ -728,14 +728,16 @@ public class ExplainVarianceTool implements AssistantTool {
 					.append(CmText.signedK(gap, t(lang, "vượt FC+Inven", "above FC+Inven"), t(lang, "dưới FC+Inven", "below FC+Inven")))
 					.append(t(lang, "|Target bị hạ (FC − FC+Inven)=", "|Target cut (FC − FC+Inven)="))
 					.append(CmText.signedK(targetCut,
-							t(lang, "target bị hạ do doanh số/tồn kho", "target cut due to sales/inventory"),
+							t(lang, "target bị hạ theo Ratio", "target cut by the Ratio"),
 							t(lang, "target được nâng", "target raised")))
 					.append(t(lang, "|Chi vượt FC (Act − FC)=", "|Spending above FC (Act − FC)="))
 					.append(CmText.signedK(overFc,
 							t(lang, "chi vượt FC", "above FC"),
-							t(lang, "chi dưới FC", "below FC")))
-					.append(t(lang, "|Chênh so với PL=", "|Difference vs PL=")).append(diffVsPl)
-					.append('\n');
+							t(lang, "chi dưới FC", "below FC")));
+			if (a.closed() || (vsPl != null && vsPl > 0)) {
+				sb.append(t(lang, "|Chênh so với PL=", "|Difference vs PL=")).append(diffVsPl);
+			}
+			sb.append('\n');
 
 			// Tỷ trọng do target bị hạ = (FC − Fluct) / Phần vượt Fluct × 100 (âm = target được nâng)
 			sb.append(t(lang,
@@ -746,9 +748,6 @@ public class ExplainVarianceTool implements AssistantTool {
 							"|Share due to spending above FC ((Act − FC) / Over FC+Inven)="))
 					.append(targetCutShare(overFc, gap))
 					.append('\n');
-
-			coverageBase = gap;
-			coverageBaseLabel = t(lang, "so với Phần vượt FC+Inven", "of Over FC+Inven");
 
 		} else if (CostMonitoringAssessment.MODE_CLOSED_WITHIN.equals(a.mode())) {
 
@@ -769,8 +768,6 @@ public class ExplainVarianceTool implements AssistantTool {
 					.append(t(lang, "|Kết luận chính=", "|Main cause=")).append(CmText.noData(lang))
 					.append('\n');
 		}
-
-		return new CoverageBase(coverageBase, coverageBaseLabel);
 	}
 
 
@@ -781,7 +778,7 @@ public class ExplainVarianceTool implements AssistantTool {
 	private record DayAmount(LocalDate date, double amount) {
 	}
 
-	// Chi phí từng ngày = Act MTD hôm đó − Act MTD gần nhất trước đó (đến ngày D)
+	// Chi phí từng ngày = Act MTD hôm đó − Act MTD gần nhất trước đó (đến ngày D), trên số gốc – cùng nguồn với get_daily_series
 	private void appendTopDays(
 			StringBuilder sb,
 			CostMonitoringSnapshot snapshot,
@@ -792,21 +789,10 @@ public class ExplainVarianceTool implements AssistantTool {
 			String lang
 	) {
 
-		List<DayAmount> days = new ArrayList<>();
-
-		if (snapshot.d() >= 1) {
-
-			LocalDate until = snapshot.month().atDay(snapshot.d());
-			double lastMtd = 0.0;
-
-			for (CostChartPointDto point : chart.points()) {
-				if (point.date() == null || point.date().isAfter(until) || point.actMtd() == null) {
-					continue;
-				}
-				days.add(new DayAmount(point.date(), point.actMtd() - lastMtd));
-				lastMtd = point.actMtd();
-			}
-		}
+		List<DayAmount> days = snapshot.d() < 1 ? List.of()
+				: CostMonitoringLookupAnswers.dailies(snapshot, chart).stream()
+				.map(d -> new DayAmount(d.date(), d.raw()))
+				.toList();
 
 		List<DayAmount> top = days.stream()
 				.sorted(Comparator.comparingDouble(DayAmount::amount).reversed())
@@ -910,8 +896,6 @@ public class ExplainVarianceTool implements AssistantTool {
 			String div,
 			String cost,
 			Double act,
-			Double coverageBase,
-			String coverageBaseLabel,
 			String lang
 	) {
 
@@ -959,15 +943,10 @@ public class ExplainVarianceTool implements AssistantTool {
 				TOP_DECREASE
 		);
 
-		// Tỷ lệ giải thích = tổng mức tăng top 5 vật tư / (Chi vượt tiến độ hoặc Phần vượt Fluct); mẫu số ≤ 0 -> trống
-		sb.append(t(lang, "Tổng mức tăng của 5 vật tư tăng mạnh nhất=", "Total increase of top 5 rising items="))
+		sb.append(t(lang, "Tổng mức tăng của 5 vật tư tăng mạnh nhất (so với cùng kỳ tháng trước)=",
+						"Total increase of top 5 rising items (vs same period last month)="))
 				.append(CmText.signedK(itemIncrease))
-				.append(t(lang, "|Tỷ lệ giải thích=", "|Share explained="))
-				.append(coverage(itemIncrease, coverageBase));
-		if (coverageBaseLabel != null && !coverage(itemIncrease, coverageBase).isEmpty()) {
-			sb.append(" (").append(coverageBaseLabel).append(')');
-		}
-		sb.append('\n');
+				.append('\n');
 
 		Double direct = repository.findTotal(cost, curFrom, curTo, costCenters);
 
@@ -1096,6 +1075,10 @@ public class ExplainVarianceTool implements AssistantTool {
 			sb.append(clean(row.label()))
 					.append('|').append(k(row.current()))
 					.append('|').append(k(row.previous()))
+					// Chỉ dòng có nhãn này mới được gọi là "mới phát sinh" (test 2026-12-23 open-15: món cùng kỳ đã xuất 0.81
+					// vẫn bị xếp vào nhóm mới)
+					.append(row.previous() == 0 && row.current() > 0
+							? t(lang, " (mới, cùng kỳ không có)", " (new, none in the same period)") : "")
 					.append('|').append(signed(row.diff()))
 					.append('|').append(pctOfAct(row.diff(), act))
 					.append('\n');
@@ -1127,11 +1110,6 @@ public class ExplainVarianceTool implements AssistantTool {
 		}
 
 		return targetShare >= spendShare ? CAUSE_TARGET_CUT : CAUSE_OVER_SPEND;
-	}
-
-	// "x%" 1 chữ số; mẫu số không có hoặc ≤ 0 -> trống
-	private static String coverage(double increase, Double base) {
-		return share(increase, base);
 	}
 
 	// part / whole × 100, "x%" 1 chữ số; whole không có hoặc ≤ 0 -> trống

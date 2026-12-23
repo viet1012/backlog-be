@@ -4,6 +4,9 @@ import com.example.backlogbe.assistant.core.api.dto.AssistantChatRequest;
 import com.example.backlogbe.assistant.core.api.dto.AssistantChatResponse;
 import com.example.backlogbe.assistant.core.api.dto.AssistantConfigResponse;
 import com.example.backlogbe.assistant.core.api.dto.AssistantSuggestionsResponse;
+import com.example.backlogbe.assistant.core.api.dto.AssistantTranslateRequest;
+import com.example.backlogbe.assistant.core.api.dto.AssistantTranslateResponse;
+import com.example.backlogbe.assistant.core.chat.AnswerTranslator;
 import com.example.backlogbe.assistant.core.chat.ChatOrchestrator;
 import com.example.backlogbe.assistant.core.config.AssistantProperties;
 import com.example.backlogbe.assistant.core.screen.ParamSpec;
@@ -27,7 +30,7 @@ import java.util.List;
 import java.util.Map;
 
 // Chỉ cần đã đăng nhập (token, ProductionControlAuthFilter), không gắn feature.
-// /chat: rate limit theo mã NV đăng nhập (không có thì IP client – remoteAddr), 10 request / phút.
+// /chat, /translate: rate limit theo mã NV đăng nhập (không có thì IP client – remoteAddr), 10 request / phút.
 // /suggestions, /config: không rate limit (không gọi LLM).
 @RestController
 @RequestMapping("/api/assistant")
@@ -35,6 +38,7 @@ import java.util.Map;
 public class AssistantController {
 
 	private final ChatOrchestrator chatOrchestrator;
+	private final AnswerTranslator answerTranslator;
 	private final SuggestionEngine suggestionService;
 	private final ScreenRegistry screenRegistry;
 	private final AssistantRateLimiter rateLimiter;
@@ -59,15 +63,30 @@ public class AssistantController {
 		String clientKey = AssistantRateLimiter.clientKey(employeeId, httpRequest.getRemoteAddr());
 		rateLimiter.check(clientKey);
 
-		// Chỉ mã NV từ token mới được dùng LLM bên ngoài (header X-Employee-Id giả được, audit sẽ sai người)
-		String verifiedUserId = CurrentUser.of(httpRequest)
+		return ResponseEntity.ok(
+				chatOrchestrator.chat(request, employeeId, clientKey, verifiedUserId(httpRequest))
+		);
+	}
+
+	// POST /api/assistant/translate { screenKey, text, lang } -> { text, lang }. Dịch 1 câu trả lời của trợ lý, luôn gọi LLM.
+	@PostMapping("/translate")
+	public ResponseEntity<AssistantTranslateResponse> translate(
+			@RequestBody AssistantTranslateRequest request,
+			HttpServletRequest httpRequest
+	) {
+
+		String clientKey = AssistantRateLimiter.clientKey(CurrentUser.empCodeOrNull(httpRequest), httpRequest.getRemoteAddr());
+		rateLimiter.check(clientKey);
+
+		return ResponseEntity.ok(answerTranslator.translate(request, clientKey, verifiedUserId(httpRequest)));
+	}
+
+	// Chỉ mã NV từ token mới được dùng LLM bên ngoài (header X-Employee-Id giả được, audit sẽ sai người)
+	private static String verifiedUserId(HttpServletRequest httpRequest) {
+		return CurrentUser.of(httpRequest)
 				.filter(CurrentUser::tokenAuthenticated)
 				.map(CurrentUser::empCode)
 				.orElse(null);
-
-		return ResponseEntity.ok(
-				chatOrchestrator.chat(request, employeeId, clientKey, verifiedUserId)
-		);
 	}
 
 	// GET /api/assistant/suggestions?screenKey=<key>&<tham số màn hình>&lang=vi&count=4&exclude=...&exclude=...

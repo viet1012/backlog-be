@@ -231,6 +231,8 @@ public class CostMonitoringLookupAnswers {
 					+ "|co gi la|gi la khong|co la khong|la thuong");
 	private static final Pattern TODAY = CostMonitoringQuestion.word(
 			"hom nay|hom qua|moi nhat|gan nhat|today|yesterday|latest");
+	private static final Pattern YESTERDAY = CostMonitoringQuestion.word("hom qua|yesterday");
+	private static final Pattern TODAY_ONLY = CostMonitoringQuestion.word("hom nay|today");
 
 	// 1 ngày cụ thể (audit 2026-11-10: "Chủ nhật vừa rồi…" chỉ tra PRESS T&SL và trả sai; "máy nào … hôm qua" lấy
 	// số cả tháng; "Ngày 5 … chi bao nhiêu" thiếu thứ)
@@ -484,7 +486,7 @@ public class CostMonitoringLookupAnswers {
 			case ITEM_COMPARE -> frames.size() < 2 || frames.size() > 3 ? null : itemCompare(snapshot, frames, lang);
 			case REMAINING_DAYS -> closed ? null : remainingDays(snapshot, lang);
 			case REMAINING_BUDGET -> closed ? null : remainingBudget(snapshot, frames, lang);
-			case ANOMALY_TODAY -> closed ? null : anomalyToday(snapshot, frames, lang);
+			case ANOMALY_TODAY -> closed ? null : anomalyToday(snapshot, frames, YESTERDAY.matcher(f).find() && !TODAY_ONLY.matcher(f).find(), lang);
 			case PREV_MONTH -> frames.size() == 1 && dayPairMatches(f, snapshot, frames.get(0))
 					? withDayCompare(previousMonth(snapshot, frames.get(0), lang), snapshot, frames.get(0), f, lang) : null;
 			case ITEM_CHANGE -> itemChange(snapshot, frames, dimension,
@@ -916,10 +918,13 @@ public class CostMonitoringLookupAnswers {
 			sb.append("**").append(r.name()).append("** ").append(r.text()).append('\n');
 		} else {
 			long expected = rows.stream().filter(r -> r.group() == 1).count();
-			long over = rows.stream().filter(r -> r.group() == 0).count();
-			sb.append(t(lang, "Theo đường Estimate, **" + expected + "/" + rows.size() + "** khung dự kiến vượt FC+Inven trong tháng",
-							"By the Estimate line, **" + expected + "/" + rows.size() + "** frame(s) are expected to exceed FC+Inven this month"))
-					.append(over > 0 ? t(lang, ", " + over + " khung đã vượt thực tế", ", " + over + " already above FC+Inven") : "")
+			List<String> over = rows.stream().filter(r -> r.group() == 0).map(Row::name).toList();
+			long total = expected + over.size();
+			// Mẫu số: khung có Estimate (nhóm 3 không tính), như các câu đếm khác
+			long withEstimate = rows.stream().filter(r -> r.group() != 3).count();
+			sb.append(t(lang, "Theo đường Estimate, **" + total + "/" + withEstimate + "** khung dự kiến vượt FC+Inven trong tháng",
+							"By the Estimate line, **" + total + "/" + withEstimate + "** frame(s) are expected to exceed FC+Inven this month"))
+					.append(CmText.alreadyPart(over, lang))
 					.append(":\n");
 			for (Row r : rows) {
 				sb.append("- **").append(r.name()).append("**: ").append(r.text()).append('\n');
@@ -958,15 +963,19 @@ public class CostMonitoringLookupAnswers {
 			}
 		}
 
+		CostMonitoringDataGap gap = CostMonitoringDataGap.of(snapshot);
+		String partial = t(lang, " – ngày này có thể chưa đủ số", " – this day may be incomplete");
 		String none = t(lang, "chưa có", "none yet");
 		StringBuilder sb = new StringBuilder(t(lang,
 				"Số liệu Actual cập nhật theo ngày. Tháng " + snapshot.month() + " hiện có:",
 				"Actual data is updated daily. Month " + snapshot.month() + " currently has:")).append('\n');
 		sb.append(t(lang, "- T&SL: Actual đến **", "- T&SL: Actual up to **"))
-				.append(tsl > 0 ? dayLabel(snapshot.month().atDay(tsl), lang) : none).append("**\n");
+				.append(tsl > 0 ? dayLabel(snapshot.month().atDay(tsl), lang) : none).append("**")
+				.append(gap != null && gap.tsl() != null ? partial : "").append('\n');
 		sb.append(t(lang, "- RM: Actual đến **", "- RM: Actual up to **"))
 				.append(rm > 0 ? dayLabel(snapshot.month().atDay(rm), lang) : none).append("**")
 				.append(t(lang, " (RM ghi nhận chậm hơn T&SL khoảng 1 ngày)", " (RM is recorded about 1 day later than T&SL)"))
+				.append(gap != null && gap.rm() != null ? partial : "")
 				.append('\n');
 		if (ot > 0) {
 			sb.append(t(lang, "- OT: Actual đến **", "- OT: Actual up to **"))
@@ -1973,6 +1982,28 @@ public class CostMonitoringLookupAnswers {
 		}
 	}
 
+	// Câu hỏi nêu "hôm qua" (eval 2026-12-22: hỏi hôm qua, câu trả lời mở đầu "Hôm nay không có chi đột biến").
+	// lastDay: ngày actual cuối mới nhất trong tháng (0 = không có)
+	private static String yesterdaySpikePart(CostMonitoringSnapshot snapshot, List<Latest> spikes, int lastDay, String lang) {
+
+		LocalDate yesterday = snapshot.today().minusDays(1);
+		LocalDate last = lastDay > 0 ? snapshot.month().atDay(lastDay) : null;
+
+		if (!spikes.isEmpty()) {
+			return spikes.stream().allMatch(r -> yesterday.equals(r.date()))
+					? t(lang, "Hôm qua (" + ddmm(yesterday) + ") có " + spikes.size() + " khung chi đột biến",
+					"Yesterday (" + ddmm(yesterday) + ") " + spikes.size() + " frame(s) had a spending spike")
+					: t(lang, "Có " + spikes.size() + " khung chi đột biến ở ngày chi gần nhất",
+					spikes.size() + " frame(s) with a spike on their latest spending day");
+		}
+
+		return last == null || last.isBefore(yesterday)
+				? t(lang, "Chưa có số của hôm qua (" + ddmm(yesterday) + "); số mới nhất" + (last == null ? "" : " đến " + ddmm(last))
+						+ " không có chi đột biến",
+				"No data for yesterday (" + ddmm(yesterday) + ") yet; no spike in the latest data" + (last == null ? "" : " up to " + ddmm(last)))
+				: t(lang, "Hôm qua (" + ddmm(yesterday) + ") không có chi đột biến", "No spending spike yesterday (" + ddmm(yesterday) + ")");
+	}
+
 	/*
 	 * "Hôm nay có gì bất thường" – thứ tự (đánh giá 2026-11-20: câu cũ mở đầu "Không có chi đột biến", dồn 8 khung dự báo
 	 * vượt xuống cuối, không nói OT cũ 9 ngày, liệt kê 9 dòng chi gần nhất không có gì đáng chú ý):
@@ -1983,7 +2014,7 @@ public class CostMonitoringLookupAnswers {
 	 *   5. Chi ngày gần nhất: 1 dòng / loại chi phí (bỏ loại dữ liệu cũ), mũi tên so với TB ngày có chi
 	 *   6. Footer: ngưỡng đột biến + mốc số liệu
 	 */
-	private Answer anomalyToday(CostMonitoringSnapshot snapshot, List<CostMonitoringFocus> frames, String lang) {
+	private Answer anomalyToday(CostMonitoringSnapshot snapshot, List<CostMonitoringFocus> frames, boolean askedYesterday, String lang) {
 
 		LocalDate latest = snapshot.month().atDay(snapshot.d());
 
@@ -2009,7 +2040,7 @@ public class CostMonitoringLookupAnswers {
 			if (a.fluct() != null && a.estimateEom() != null) {
 				forecastFrames++;
 				assessments.put(fr, a);
-				if (a.alreadyOver() || a.estimateWillExceed()) {
+				if (a.overOrWillExceed()) {
 					overFrames.add(fr);
 				}
 			}
@@ -2073,18 +2104,23 @@ public class CostMonitoringLookupAnswers {
 		String spikePart = spikes.isEmpty()
 				? t(lang, "Hôm nay không có chi đột biến", "No spending spike today")
 				: t(lang, "Có " + spikes.size() + " khung chi đột biến", spikes.size() + " frame(s) with a spending spike");
+		if (askedYesterday) {
+			spikePart = yesterdaySpikePart(snapshot, spikes, costLastDay.values().stream().mapToInt(Integer::intValue).max().orElse(0), lang);
+		}
 		sb.append("**").append(spikePart);
 		if (overSorted.isEmpty()) {
 			sb.append(t(lang, "**, các khung đều dự báo trong FC+Inven.", "**, all frames forecast within FC+Inven."));
 		} else {
 			sb.append(spikes.isEmpty() ? t(lang, ", nhưng ", ", but ") : t(lang, " và ", " and "))
 					.append(overSorted.size()).append('/').append(forecastFrames)
-					.append(t(lang, " khung đang dự báo vượt FC+Inven**", " frames are forecast above FC+Inven**"));
+					.append(t(lang, " khung đang dự báo vượt FC+Inven**", " frames are forecast above FC+Inven**"))
+					.append(CmText.alreadyPart(overSorted.stream().filter(fr -> assessments.get(fr).alreadyOver())
+							.map(fr -> fr.div() + " " + fr.cost()).toList(), lang));
 			// Khớp dòng ⚠: nói rõ bao nhiêu khung trong số đó là dữ liệu cũ
 			if (!overStale.isEmpty()) {
 				String costs = String.join(", ", overStale.stream().map(CostMonitoringFocus::cost).distinct().toList());
-				sb.append(t(lang, " (gồm " + overStale.size() + " khung " + costs + " dữ liệu cũ)",
-						" (incl. " + overStale.size() + " " + costs + " frame(s) with stale data)"));
+				sb.append(t(lang, "; dữ liệu cũ: " + overStale.size() + " khung " + costs,
+						"; stale data: " + overStale.size() + " " + costs + " frame(s)"));
 			}
 			List<String> worst = (overFresh.isEmpty() ? overSorted : overFresh).stream().limit(2).map(fr -> {
 				CostMonitoringAssessment a = assessments.get(fr);
@@ -2237,10 +2273,8 @@ public class CostMonitoringLookupAnswers {
 	private Answer targetChange(CostMonitoringSnapshot snapshot, List<CostMonitoringFocus> frames, String lang) {
 
 		List<String> divs = frames.stream().map(CostMonitoringFocus::div).distinct().toList();
-		LocalDate from = snapshot.month().atDay(1);
-		LocalDate until = RatioTrendTool.lastRatioDay(snapshot);
-		java.util.TreeMap<LocalDate, CostWorkingDateRepository.DailyRatio> ratios = until.isBefore(from)
-				? new java.util.TreeMap<>() : workingDateRepository.findRatios(from, until);
+		// Cùng thời điểm với FC+Inven của chart (CostMonitoringSnapshot.ratios)
+		java.util.NavigableMap<LocalDate, CostWorkingDateRepository.DailyRatio> ratios = snapshot.ratiosOrEmpty();
 
 		StringBuilder sb = new StringBuilder();
 		String firstNamed = null;
@@ -3686,7 +3720,7 @@ public class CostMonitoringLookupAnswers {
 			return null;
 		}
 
-		sb.append('\n').append(t(lang, "_Fluct = FC × (1 + Ratio), thay đổi theo ngày; ", "_Fluct = FC × (1 + Ratio), changes daily; "))
+		sb.append('\n').append(t(lang, "_FC+Inven = FC × (1 + Ratio), thay đổi theo ngày; ", "_FC+Inven = FC × (1 + Ratio), changes daily; "))
 				.append(t(lang, "số liệu tháng ", "data for month ")).append(snapshot.month())
 				.append(t(lang, ", actual đến ngày ", ", actual up to day ")).append(snapshot.d()).append("._");
 
@@ -4404,7 +4438,8 @@ public class CostMonitoringLookupAnswers {
 		}
 	}
 
-	// Chi trong ngày = Act MTD hôm đó − Act MTD gần nhất trước đó (số 1 chữ số, giống get_daily_series)
+	// Chi trong ngày = Act MTD hôm đó − Act MTD gần nhất trước đó: amount trên số 1 chữ số (câu trả lời template, giống màn
+	// hình chi tiết), raw trên số gốc (get_daily_series, explain_variance)
 	static List<Daily> dailies(CostMonitoringSnapshot snapshot, CostChartDto chart) {
 
 		LocalDate until = snapshot.month().atDay(snapshot.d());

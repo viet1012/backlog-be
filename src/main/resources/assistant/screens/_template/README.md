@@ -9,7 +9,7 @@ Các file đều tùy chọn: thiếu file nào thì phần đó bị bỏ qua. 
 | `rules.md` | System prompt, nối ngay sau quy tắc chung (CORE_RULES trong PromptBuilder) | Mỗi dòng 1 quy tắc dạng `- ...`. Chỉ quy tắc riêng màn hình; quy tắc chung đã có trong lõi. |
 | `codes.json` | Hậu xử lý câu trả lời (AnswerPostProcessor) | `{ "MA_NOI_BO": { "vi": "nhãn", "en": "label" } }`. Mã còn sót trong câu trả lời (từ đứng riêng) được thay bằng nhãn. Thứ tự trong file = thứ tự thay. |
 | `suggestions.json` | `GET /api/assistant/suggestions` | `dynamic[].when` khớp `SuggestionCondition.when` do ScreenModule trả; `{div}` / `{cost}` được điền. `static` là các nhóm câu tĩnh. |
-| `eval.json` | `POST /api/assistant/eval?screenKey=...` (profile dev) | Danh sách `{question, month, mustContain, mustNotContain}`; gọi LLM thật. |
+| `eval.json` | `POST /api/assistant/eval?screenKey=...` (profile dev) | Danh sách `{question, month, mustContain, mustNotContain}`; `month` = `"current"` hoặc `yyyy-MM`; câu hỏi mở thêm `"group": "open"` + `checklist` (người đọc chấm), chạy riêng bằng `&group=open`; gọi LLM thật. |
 
 Quy tắc viết:
 - Lõi (`assistant/core`) không chứa từ khóa nghiệp vụ. Mọi tên tool, chỉ số, bộ phận… chỉ xuất hiện trong package màn hình và thư mục này.

@@ -3,18 +3,18 @@ package com.example.backlogbe.assistant.screens.costmonitoring;
 import com.example.backlogbe.assistant.core.tool.AssistantTool;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
-import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository.DailyRatio;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.NavigableMap;
 
 import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitoringSnapshot.fmt;
@@ -23,7 +23,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitor
 // TOOL get_ratio_trend(div)
 //
 // Ratio Sale&Inven theo ngày của 1 bộ phận trong tháng đang xem, đọc từ
-// [F2Database].[dbo].[F2_Working_Date]: Adj_Ratio_PR / _MO / _GU (+ Adj_Ratio_KVH toàn nhà máy để so sánh).
+// [F2Database].[dbo].[F2_Working_Date] cùng lúc với chart (CostMonitoringSnapshot.ratios): Adj_Ratio_PR / _MO / _GU (+ Adj_Ratio_KVH toàn nhà máy để so sánh).
 // Khoảng ngày: ngày 1 -> min(cuối tháng, hôm qua) (từ hôm nay trở đi SP dùng Ratio của hôm qua).
 // Cột: ngày|thứ|WD_All|Ratio %|Ratio KVH %|Fluct OT|Fluct T&SL|Fluct RM
 //   Ratio % = Adj_Ratio × 100 (có dấu); Fluct lấy từ SP (point.fluctTgt) của đúng ngày đó.
@@ -38,7 +38,6 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitor
 public class RatioTrendTool implements AssistantTool {
 
 	private final CostMonitoringSnapshotLoader loader;
-	private final CostWorkingDateRepository workingDateRepository;
 
 	@Override
 	public String name() {
@@ -86,7 +85,12 @@ public class RatioTrendTool implements AssistantTool {
 			return header + "|" + t(lang, "Chưa có Ratio trong tháng", "No ratio yet this month");
 		}
 
-		TreeMap<LocalDate, DailyRatio> ratios = workingDateRepository.findRatios(from, until);
+		NavigableMap<LocalDate, DailyRatio> ratios = snapshot.ratios();
+
+		// Đọc lỗi khác với "chưa có Ratio" -> báo lỗi tool
+		if (ratios == null) {
+			throw new IllegalStateException("Ratios not loaded");
+		}
 
 		Map<String, Map<LocalDate, Double>> fluctByCost = new LinkedHashMap<>();
 		for (String cost : CostMonitoringSnapshot.COSTS) {
@@ -149,9 +153,13 @@ public class RatioTrendTool implements AssistantTool {
 
 	// Ngày cuối có Ratio dùng được: min(cuối tháng, hôm qua) — từ hôm nay SP dùng Ratio của hôm qua
 	public static LocalDate lastRatioDay(CostMonitoringSnapshot snapshot) {
+		return lastRatioDay(snapshot.month(), snapshot.today());
+	}
 
-		LocalDate monthEnd = snapshot.month().atEndOfMonth();
-		LocalDate yesterday = snapshot.today().minusDays(1);
+	static LocalDate lastRatioDay(YearMonth month, LocalDate today) {
+
+		LocalDate monthEnd = month.atEndOfMonth();
+		LocalDate yesterday = today.minusDays(1);
 
 		return yesterday.isBefore(monthEnd) ? yesterday : monthEnd;
 	}

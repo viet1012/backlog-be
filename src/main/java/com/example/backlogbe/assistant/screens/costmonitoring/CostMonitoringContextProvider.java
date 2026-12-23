@@ -1,6 +1,5 @@
 package com.example.backlogbe.assistant.screens.costmonitoring;
 
-import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository.DailyRatio;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartForecastDto;
@@ -15,7 +14,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.NavigableMap;
 
 import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 
@@ -33,7 +32,8 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 //     "PRESS T&SL: FC=…K$|PL=…|Fluct=…|Actual=…|Estimate=…|Badge=OK 19%|Tiến độ chuẩn=16%
 //      |Tiến độ=Chi nhanh hơn tiến độ|Dự báo cuối tháng=221.3 K$ (theo PL)
 //      |Kết luận dự báo=Dự báo vượt Fluct +34.9 K$|Rủi ro=Rủi ro cao
-//      |Nếu từ nay chi đúng target: …|Nếu giữ tốc độ hiện tại: …|Ngân sách còn lại mỗi ngày=…"
+//      |Nếu từ nay chi đúng target: …|Nếu giữ tốc độ hiện tại: …|Ngân sách còn lại mỗi ngày=…
+//      |Mức cần giảm để không vượt FC+Inven=…" (chỉ khung dự báo vượt / đã vượt)
 //     Kịch bản: CmText.scenarioParts (tính trong CostMonitoringAssessment, so với Fluct và FC có dấu).
 //     Badge khớp FE: "OK x%" (Act ≤ Fluct) / "Vượt x%" / "Chưa có actual" / "Chưa có target",
 //       x = Act / Fluct × 100 làm tròn số nguyên; so sánh bằng giá trị chưa làm tròn.
@@ -58,7 +58,6 @@ public class CostMonitoringContextProvider {
 
 	private final CostMonitoringSnapshotLoader loader;
 	private final CostMonitoringService costMonitoringService;
-	private final CostWorkingDateRepository workingDateRepository;
 
 	public String buildContext(Map<String, String> params, String lang) {
 		return buildContext(params, lang, null);
@@ -102,6 +101,7 @@ public class CostMonitoringContextProvider {
 				.append(t(lang, "|Hôm nay=", "|Today=")).append(snapshot.today())
 				.append(t(lang, "|Đơn vị=K$", "|Unit=K$"))
 				.append('\n');
+		appendDataGap(sb, snapshot, frameChart == null ? null : frame.cost(), lang);
 
 		if (!snapshot.dFromActual()) {
 			sb.append(t(lang,
@@ -140,6 +140,7 @@ public class CostMonitoringContextProvider {
 			if (closed) {
 				sb.append("|Badge=").append(badgeText(a, lang))
 						.append(t(lang, "|Kết quả tháng=", "|Month result=")).append(CmText.monthResult(a, lang))
+						.append(CmText.overCausePart(a, lang))
 						.append(t(lang, "|Chênh so với PL=", "|Difference vs PL="))
 						.append(CmText.signedK(CmText.subR1(a.act(), chart.plTgt()),
 								t(lang, "cao hơn PL", "above PL"),
@@ -164,6 +165,7 @@ public class CostMonitoringContextProvider {
 					.append(t(lang, "|Tiến độ=", "|Pace=")).append(CmText.pace(a.paceStatus(), lang))
 					.append(t(lang, "|Dự báo cuối tháng=", "|Month-end forecast=")).append(forecastText(a, lang))
 					.append(t(lang, "|Kết luận dự báo=", "|Forecast outlook=")).append(CmText.forecastOutlook(a, lang))
+					.append(CmText.overCausePart(a, lang))
 					.append(t(lang, "|Rủi ro=", "|Risk=")).append(CmText.risk(a.risk(), lang));
 
 			String nearly = CmText.nearlyUsedUp(a, lang);
@@ -171,7 +173,7 @@ public class CostMonitoringContextProvider {
 				sb.append(t(lang, "|Gần hết FC+Inven=", "|FC+Inven nearly used up=")).append(nearly);
 			}
 
-			// 2 kịch bản cuối tháng + ngân sách còn lại mỗi ngày (CmText.scenarioParts)
+			// 2 kịch bản cuối tháng + ngân sách còn lại mỗi ngày + mức cần giảm (CmText.scenarioParts)
 			for (String part : CmText.scenarioParts(a, lang)) {
 				sb.append('|').append(part);
 			}
@@ -221,6 +223,7 @@ public class CostMonitoringContextProvider {
 				.append(t(lang, "|Số ngày trong tháng (N)=", "|Days in month (N)=")).append(n)
 				.append(t(lang, "|Đơn vị=K$", "|Unit=K$"))
 				.append('\n');
+		appendDataGap(sb, snapshot, null, lang);
 
 		// Tháng chỉ có target, chưa khung nào có Actual (vd 2026-03): nói thẳng để model không trả "đã có dữ liệu"
 		// (test 2026-11-12 ext-254 "Tháng 3 năm nay có dữ liệu không?" -> "Có, tháng 3/2026 đã có dữ liệu")
@@ -245,9 +248,11 @@ public class CostMonitoringContextProvider {
 					.append("|Badge=").append(badgeText(a, lang));
 
 			if (closed) {
-				sb.append(t(lang, "|Kết quả tháng=", "|Month result=")).append(CmText.monthResult(a, lang));
+				sb.append(t(lang, "|Kết quả tháng=", "|Month result=")).append(CmText.monthResult(a, lang))
+						.append(CmText.overCausePart(a, lang));
 			} else {
 				sb.append(t(lang, "|Kết luận dự báo=", "|Forecast outlook=")).append(CmText.forecastOutlook(a, lang))
+						.append(CmText.overCausePart(a, lang))
 						.append(t(lang, "|Rủi ro=", "|Risk=")).append(CmText.risk(a.risk(), lang));
 			}
 
@@ -290,6 +295,16 @@ public class CostMonitoringContextProvider {
 				.append('\n');
 	}
 
+	// "Cảnh báo dữ liệu=số ngày 22/12 có thể chưa đủ (…)…" (CostMonitoringDataGap); cost != null: chỉ khi loại đó bị thiếu
+	private static void appendDataGap(StringBuilder sb, CostMonitoringSnapshot snapshot, String cost, String lang) {
+
+		CostMonitoringDataGap gap = CostMonitoringDataGap.of(snapshot);
+
+		if (gap != null && (cost == null || gap.state(cost) != null)) {
+			sb.append(t(lang, "Cảnh báo dữ liệu=", "Data warning=")).append(gap.text(lang)).append('\n');
+		}
+	}
+
 	// Có ít nhất 1 khung có FC hoặc Actual
 	private static boolean hasData(CostMonitoringSnapshot snapshot) {
 
@@ -311,6 +326,7 @@ public class CostMonitoringContextProvider {
 	/*
 	 * Dòng tổng hợp do code tính sẵn (model trả lời câu hỏi chung "có vượt không" theo các dòng này).
 	 * Trạng thái CHÍNH giống /chart và /suggestions (CostMonitoringAssessment.mainStatus, CostMonitoringAssessment.of):
+	 *   "Tổng số khung dự báo vượt FC+Inven (…): 8/9 khung, trong đó 1 khung đã vượt thực tế (PRESS OT)"  overOrWillExceed
 	 *   "Dự báo vượt Fluct (chính, theo PL; chưa vượt thực tế): N khung – X (CmText.estimateBrief)"   WILL_EXCEED
 	 *   "Dự báo vượt FC nhưng trong Fluct (chính): M khung – …"     chưa vượt, estimateOver ≤ 0, estimateOverFc > 0
 	 *   "Đã vượt thực tế: K khung – PRESS T&SL (Vượt 137%)"          OVER
@@ -319,6 +335,7 @@ public class CostMonitoringContextProvider {
 	 * PHỤ (chỉ cho câu "cứ chi như vậy"):
 	 *   "Theo tốc độ chi hiện tại (phụ…) – dự báo vượt Fluct: L khung – X (CmText.projectedSummary)"  projectedOver > 0
 	 *   Cần theo dõi: Risk = WATCH (chi nhanh hơn tiến độ, dự báo chính vẫn trong target)
+	 *   "Khung nên tập trung (…)=PRESS T&SL (…)|Đứng thứ hai=…|…" (CostMonitoringPriority.line)
 	 * Không có khung nào -> "không có".
 	 */
 	private static void appendSummary(StringBuilder sb, CostMonitoringSnapshot snapshot, int d, int n, String lang) {
@@ -356,6 +373,9 @@ public class CostMonitoringContextProvider {
 		List<String> estimateOverFcOnly = new ArrayList<>();
 		List<String> projectedOverFluct = new ArrayList<>();
 		List<String> nearly = new ArrayList<>();
+		List<String> overNames = new ArrayList<>();
+		int forecastOver = 0;
+		int withForecast = 0;
 
 		for (CostChartDto chart : snapshot.response().charts()) {
 
@@ -365,6 +385,17 @@ public class CostMonitoringContextProvider {
 
 			// Ghi chú khi 2 cách dự báo trái chiều
 			String note = a.projectionsDisagree() ? "; " + CmText.projectedNote(a, lang) : "";
+
+			// Số khung dự báo vượt (gồm khung đã vượt thực tế), cùng cách đếm với câu trả lời template
+			if (a.overOrWillExceed()) {
+				forecastOver++;
+			}
+			if (a.overOrWillExceed() || a.estimateEom() != null) {
+				withForecast++;
+			}
+			if (a.alreadyOver()) {
+				overNames.add(name);
+			}
 
 			// Trạng thái CHÍNH (giống /chart, /suggestions): đã vượt -> dự báo vượt (PL Estimate)
 			String status = a.mainStatus();
@@ -391,6 +422,10 @@ public class CostMonitoringContextProvider {
 			}
 		}
 
+		sb.append(t(lang, "Tổng số khung dự báo vượt FC+Inven (đã gồm khung đã vượt thực tế; nêu số khung theo dòng này): ",
+						"Total frames forecast above FC+Inven (including those already over; quote this count): "))
+				.append(forecastOver == 0 ? none : forecastOver + "/" + withForecast + t(lang, " khung", " frames")
+						+ CmText.alreadyPart(overNames, lang)).append('\n');
 		sb.append(t(lang, "Dự báo vượt FC+Inven (chính: theo PL, chưa có PL thì theo nhịp FC+Inven; chưa vượt thực tế): ",
 						"Forecast above FC+Inven (main: based on PL, FC+Inven pace when no PL; not yet over): "))
 				.append(countedList(willExceed, none, lang)).append('\n');
@@ -402,11 +437,16 @@ public class CostMonitoringContextProvider {
 		sb.append(t(lang, "Gần hết FC+Inven (chưa vượt): ", "FC+Inven nearly used up (not over yet): "))
 				.append(countedList(nearly, none, lang)).append('\n');
 		sb.append(t(lang,
-						"Theo tốc độ chi hiện tại (phụ, chỉ cho câu \"cứ chi như vậy\") – dự báo vượt FC+Inven: ",
-						"At current spending rate (secondary, only for \"at this rate\" questions) – projected above FC+Inven: "))
+						"Theo tốc độ chi hiện tại (phụ, chỉ cho câu \"cứ chi như vậy\") – dự báo vượt FC+Inven, gồm khung đã vượt thực tế: ",
+						"At current spending rate (secondary, only for \"at this rate\" questions) – projected above FC+Inven, including those already over: "))
 				.append(countedList(projectedOverFluct, none, lang)).append('\n');
 		sb.append(t(lang, "Cần theo dõi: ", "Needs watching: "))
 				.append(watch.isEmpty() ? none : String.join(", ", watch)).append('\n');
+
+		String focus = CostMonitoringPriority.line(snapshot, lang);
+		if (focus != null) {
+			sb.append(focus).append('\n');
+		}
 	}
 
 	// Số đã làm tròn 1 chữ số > 0 (cùng cách hiển thị signedK)
@@ -427,21 +467,12 @@ public class CostMonitoringContextProvider {
 	/*
 	 * Mỗi bộ phận 1 dòng: "<DIV> Ratio mới nhất = x% | KVH = y%"
 	 *   Ratio = Adj_Ratio_PR/_MO/_GU khác null cuối cùng từ ngày 1 đến min(cuối tháng, hôm qua);
-	 *   KVH = Adj_Ratio_KVH khác null cuối cùng trong cùng khoảng. Lỗi đọc -> 1 dòng "chưa có dữ liệu".
+	 *   KVH = Adj_Ratio_KVH khác null cuối cùng trong cùng khoảng; đọc cùng lúc với FC+Inven (snapshot.ratios). Lỗi đọc -> 1 dòng "chưa có dữ liệu".
 	 *   onlyDiv != null -> chỉ dòng của bộ phận đó (context thu gọn 1 khung).
 	 */
 	private void appendRatios(StringBuilder sb, CostMonitoringSnapshot snapshot, String onlyDiv, String lang) {
 
-		LocalDate from = snapshot.month().atDay(1);
-		LocalDate until = RatioTrendTool.lastRatioDay(snapshot);
-
-		TreeMap<LocalDate, DailyRatio> ratios;
-		try {
-			ratios = until.isBefore(from) ? new TreeMap<>() : workingDateRepository.findRatios(from, until);
-		} catch (RuntimeException e) {
-			log.warn("cost-monitoring context: cannot load ratios error={}", e.getClass().getSimpleName());
-			ratios = new TreeMap<>();
-		}
+		NavigableMap<LocalDate, DailyRatio> ratios = snapshot.ratiosOrEmpty();
 
 		if (ratios.isEmpty()) {
 			sb.append(t(lang, "Ratio theo bộ phận: chưa có dữ liệu.", "Ratio by division: no data.")).append('\n');
@@ -461,7 +492,7 @@ public class CostMonitoringContextProvider {
 	}
 
 	// Giá trị khác null cuối cùng; div = null -> KVH
-	private static Double latest(TreeMap<LocalDate, DailyRatio> ratios, String div) {
+	private static Double latest(NavigableMap<LocalDate, DailyRatio> ratios, String div) {
 
 		for (DailyRatio r : ratios.descendingMap().values()) {
 			Double value = div == null ? r.kvh() : RatioTrendTool.ratioOf(r, div);

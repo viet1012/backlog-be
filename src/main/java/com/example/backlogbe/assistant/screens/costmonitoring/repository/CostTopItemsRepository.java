@@ -1,6 +1,7 @@
 package com.example.backlogbe.assistant.screens.costmonitoring.repository;
 
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemAmountDto;
+import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemCenterDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemStatDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostLineDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopCostCenterDto;
@@ -8,6 +9,7 @@ import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopItemDto
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopMachineDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTransactionLineDto;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -34,6 +36,7 @@ import java.util.function.Consumer;
 // Amount âm (trả hàng / điều chỉnh) vẫn cộng vào tổng.
 // Amount trả về đã chia 1000 -> K$.
 // =========================================================
+@Slf4j
 @Repository
 @RequiredArgsConstructor
 public class CostTopItemsRepository {
@@ -143,6 +146,21 @@ public class CostTopItemsRepository {
 			FROM B
 			WHERE CC IN (:costCenters)
 			GROUP BY CcName
+			ORDER BY SUM(Amt) DESC
+			""";
+
+	// Vật tư × cost center: các vật tư trong top (codes) + mọi vật tư của cost center lớn nhất (ccName)
+	private static final String ITEM_BY_COST_CENTER = """
+			SELECT Code,
+			       MAX(Name)          AS Name,
+			       CcName,
+			       SUM(Amt) / 1000.0  AS AmtK
+			FROM B
+			WHERE CC IN (:costCenters)
+			  AND Code IS NOT NULL
+			  AND (Code IN (:codes) OR CcName = :ccName)
+			GROUP BY Code, CcName
+			HAVING SUM(Amt) > 0
 			ORDER BY SUM(Amt) DESC
 			""";
 
@@ -271,9 +289,11 @@ public class CostTopItemsRepository {
 			""".formatted(GROUPED_AMOUNT_ORDER.formatted("DESC"));
 
 	// Thống kê theo vật tư (Code + QtyUnit) – câu hỏi chi tiết vật tư (CostMonitoringItemAnswers).
-	// %1$s = cột Period, %2$s = điều kiện thêm, %3$s = GROUP BY. Đơn giá dòng = Amt / Qty (chỉ dòng Qty > 0, Amt > 0).
+	// %1$s = cột Period, %2$s = điều kiện thêm, %3$s = GROUP BY; bản gộp nhiều bộ phận: %4$s = cột Grp, %5$s = CROSS APPLY
+	// tính Grp (groupApply). Đơn giá dòng = Amt / Qty (chỉ dòng Qty > 0, Amt > 0).
 	private static final String ITEM_AGG = """
-			SELECT %1$s                    AS Period,
+			SELECT %4$s
+			       %1$s                    AS Period,
 			       Code,
 			       MAX(Name)               AS Name,
 			       MAX(Category)           AS Category,
@@ -288,6 +308,7 @@ public class CostTopItemsRepository {
 			       MAX(CASE WHEN Qty > 0 AND Amt > 0 THEN Amt / Qty END) AS MaxPrice,
 			       MAX(UsedDate)           AS LastDate
 			FROM B
+			%5$s
 			WHERE CC IN (:costCenters)
 			  AND Code IS NOT NULL
 			  %2$s
@@ -295,14 +316,14 @@ public class CostTopItemsRepository {
 			""";
 
 	private static final String ITEM_STATS = ITEM_AGG.formatted(
-			"CAST(NULL AS VARCHAR(10))", "", "Code, QtyUnit");
+			"CAST(NULL AS VARCHAR(10))", "", "Code, QtyUnit", "", "");
 
 	private static final String ITEM_MONTHLY = ITEM_AGG.formatted(
-			"CONVERT(VARCHAR(7), UsedDate, 23)", "", "Code, QtyUnit, CONVERT(VARCHAR(7), UsedDate, 23)");
+			"CONVERT(VARCHAR(7), UsedDate, 23)", "", "Code, QtyUnit, CONVERT(VARCHAR(7), UsedDate, 23)", "", "");
 
 	private static final String ITEM_DAILY = ITEM_AGG.formatted(
 			"CONVERT(VARCHAR(10), UsedDate, 23)", "AND Code = :code",
-			"Code, QtyUnit, CONVERT(VARCHAR(10), UsedDate, 23)") + "ORDER BY Period\n";
+			"Code, QtyUnit, CONVERT(VARCHAR(10), UsedDate, 23)", "", "") + "ORDER BY Period\n";
 
 	// Từ khóa nhận diện khoản đặc biệt (bản quyền / phần mềm), so khớp trên Text và Category (lowercase)
 	private static final List<String> UNUSUAL_KEYWORDS = List.of(
@@ -310,21 +331,63 @@ public class CostTopItemsRepository {
 			"bản quyền", "phần mềm", "ban quyen", "phan mem"
 	);
 
-	// Dòng xuất kho đơn lẻ, Amt > 0, và: Amt ≥ :minAmt (USD; null = bỏ điều kiện này) hoặc khớp từ khóa
-	private static final String UNUSUAL_LINES = """
+	// Dòng xuất kho đơn lẻ, còn > 0 sau khi trừ hàng trả kho (NetAmt), và: NetAmt ≥ :minAmt (USD; null = bỏ điều kiện này)
+	// hoặc khớp từ khóa.
+	//   NetAmt = tiền ròng của cặp xuất / trả (SortAmt của RETURN_GROUPS), nhưng không quá tổng ròng của mã trong kỳ (CodeNet):
+	//   hàng trả ghi ở cost center khác hoặc ngày trước ngày xuất không ghép cặp được.
+	// Test câu mở 2026-12-23: PROBE BODY báo "xuất một lần 3.36 K$" trong khi top vật tư (tổng ròng) không có mã này.
+	private static final String UNUSUAL_NET = """
+			CASE WHEN Code IS NULL OR SortAmt <= CodeNet THEN SortAmt ELSE CodeNet END AS NetAmt
+			""";
+
+	private static final String UNUSUAL_LINES = RETURN_GROUPS + """
 			SELECT TOP (:limit)
 			       Code,
 			       Name,
 			       Category,
 			       UsedDate,
-			       Amt / 1000.0 AS AmtK
-			FROM B
-			WHERE CC IN (:costCenters)
-			  AND Amt > 0
-			  AND ((:minAmt IS NOT NULL AND Amt >= :minAmt)
+			       NetAmt / 1000.0 AS AmtK
+			FROM (
+			    SELECT s.*,
+			""" + UNUSUAL_NET + """
+			    FROM (SELECT R.*, SUM(Amt) OVER (PARTITION BY Code) AS CodeNet FROM R) s
+			) z
+			WHERE Amt > 0
+			  AND NetAmt > 0
+			  AND ((:minAmt IS NOT NULL AND NetAmt >= :minAmt)
 			""" + keywordConditions() + """
 			      )
-			ORDER BY Amt DESC
+			ORDER BY NetAmt DESC
+			""";
+
+	// Như UNUSUAL_LINES nhưng :limit dòng lớn nhất của TỪNG nhóm; {groupApply} = CROSS APPLY tính Grp
+	private static final String UNUSUAL_LINES_GROUPED = RETURN_GROUPS + """
+			SELECT Grp, Code, Name, Category, UsedDate, AmtK
+			FROM (
+			    SELECT Grp,
+			           Code,
+			           Name,
+			           Category,
+			           UsedDate,
+			           NetAmt / 1000.0 AS AmtK,
+			           ROW_NUMBER() OVER (PARTITION BY Grp ORDER BY NetAmt DESC) AS Rn
+			    FROM (
+			        SELECT s.*,
+			""" + UNUSUAL_NET + """
+			        FROM (
+			            SELECT R.*, g.Grp, SUM(Amt) OVER (PARTITION BY g.Grp, Code) AS CodeNet
+			            FROM R
+			            {groupApply}
+			        ) s
+			    ) y
+			    WHERE Amt > 0
+			      AND NetAmt > 0
+			      AND ((:minAmt IS NOT NULL AND NetAmt >= :minAmt)
+			""" + keywordConditions() + """
+			          )
+			) z
+			WHERE Rn <= :limit
+			ORDER BY Grp, AmtK DESC
 			""";
 
 	private static String keywordConditions() {
@@ -351,6 +414,8 @@ public class CostTopItemsRepository {
 	private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
 	private static final long CLOSED_TTL_MS = 6 * 60 * 60 * 1000L;
 	private static final int CACHE_MAX = 800;
+	// Truy vấn lâu hơn mức này -> ghi log (loại truy vấn, loại chi phí, thời gian; không ghi mã vật tư)
+	private static final long SLOW_MS = 2000;
 
 	private record CacheEntry(long expiresAt, Object value) {
 	}
@@ -365,8 +430,24 @@ public class CostTopItemsRepository {
 			return (T) e.value();
 		}
 		T value = loader.get();
+		logSlow(key, now);
 		put(key, to, value);
 		return value;
+	}
+
+	private boolean isCached(String key) {
+		CacheEntry e = cache.get(key);
+		return e != null && e.expiresAt() > System.currentTimeMillis();
+	}
+
+	// key = "kind[:chi tiết]|cost|from|to|…"
+	private static void logSlow(String key, long startedAt) {
+		long ms = System.currentTimeMillis() - startedAt;
+		if (ms >= SLOW_MS) {
+			String[] parts = key.split("\\|");
+			log.info("Assistant cost query slow kind={} cost={} from={} to={} ms={}",
+					parts[0].split(":")[0], parts[1], parts[2], parts[3], ms);
+		}
 	}
 
 	private void put(String key, LocalDate to, Object value) {
@@ -394,7 +475,7 @@ public class CostTopItemsRepository {
 	}
 
 	/*
-	 * Khoản lớn bất thường (explain_variance): dòng xuất kho đơn lẻ ≥ minAmountK
+	 * Khoản lớn bất thường (explain_variance): dòng xuất kho đơn lẻ, đã trừ hàng trả kho, ≥ minAmountK
 	 * hoặc Text / Category chứa từ khóa license / renewal / software / bản quyền / phần mềm.
 	 * minAmountK null -> chỉ lọc theo từ khóa. Lớn trước, tối đa limit dòng.
 	 */
@@ -407,27 +488,102 @@ public class CostTopItemsRepository {
 			int limit
 	) {
 
-		MapSqlParameterSource params = params(from, to, costCenters, limit)
-				.addValue("minAmt", minAmountK != null ? minAmountK * 1000.0 : null, Types.DOUBLE);
+		return new java.util.ArrayList<>(cached(unusualKey(cost, from, to, costCenters, minAmountK, limit), to, () -> jdbcTemplate.query(
+				base(cost) + UNUSUAL_LINES,
+				unusualParams(params(from, to, costCenters, limit), minAmountK),
+				(rs, rowNum) -> toUnusualLine(rs))));
+	}
+
+	private static String unusualKey(String cost, LocalDate from, LocalDate to, List<String> costCenters, Double minAmountK, int limit) {
+		return key("unusual:" + minAmountK, cost, from, to, costCenters, limit);
+	}
+
+	private static MapSqlParameterSource unusualParams(MapSqlParameterSource params, Double minAmountK) {
+
+		params.addValue("minAmt", minAmountK != null ? minAmountK * 1000.0 : null, Types.DOUBLE);
 
 		for (int i = 0; i < UNUSUAL_KEYWORDS.size(); i++) {
 			params.addValue("kw" + i, "%" + UNUSUAL_KEYWORDS.get(i) + "%", Types.NVARCHAR);
 		}
 
-		return jdbcTemplate.query(
-				base(cost) + UNUSUAL_LINES,
-				params,
-				(rs, rowNum) -> {
-					Date usedDate = rs.getDate("UsedDate");
-					return new CostLineDto(
-							rs.getString("Code"),
-							rs.getString("Name"),
-							rs.getString("Category"),
-							usedDate != null ? usedDate.toLocalDate() : null,
-							getDouble(rs, "AmtK")
-					);
-				}
+		return params;
+	}
+
+	private static CostLineDto toUnusualLine(ResultSet rs) throws SQLException {
+
+		Date usedDate = rs.getDate("UsedDate");
+
+		return new CostLineDto(
+				rs.getString("Code"),
+				rs.getString("Name"),
+				rs.getString("Category"),
+				usedDate != null ? usedDate.toLocalDate() : null,
+				getDouble(rs, "AmtK")
 		);
+	}
+
+	// ---------- Nạp trước cache cho nhiều bộ phận bằng 1 truy vấn ----------
+	// Các bộ phận khác nhau chỉ ở cost center, cùng bảng + cùng kỳ: truy vấn riêng từng bộ phận đọc lại cùng khoảng dữ liệu 3 lần
+	// (eval 2026-12-22: "3 tháng trước vật tư nào xuất nhiều nhất" 6–39 s, "Từ đầu năm vật tư nào bất thường" 10–30 s).
+	// groups = cost center của từng bộ phận. Kết quả nằm trong cache của itemStats / itemMonthly / findUnusualLines tương ứng.
+
+	public void warmItemStats(String cost, LocalDate from, LocalDate to, List<List<String>> groups) {
+		warmGroups(cost, from, to, groups, 1, cc -> key("itemStats", cost, from, to, cc, 0),
+				apply -> ITEM_AGG.formatted("CAST(NULL AS VARCHAR(10))", "", "g.Grp, Code, QtyUnit", "g.Grp AS Grp,", apply),
+				p -> p, CostTopItemsRepository::toItemStat);
+	}
+
+	public void warmItemMonthly(String cost, LocalDate from, LocalDate to, List<List<String>> groups) {
+		warmGroups(cost, from, to, groups, 1, cc -> key("itemMonthly", cost, from, to, cc, 0),
+				apply -> ITEM_AGG.formatted("CONVERT(VARCHAR(7), UsedDate, 23)", "",
+						"g.Grp, Code, QtyUnit, CONVERT(VARCHAR(7), UsedDate, 23)", "g.Grp AS Grp,", apply),
+				p -> p, CostTopItemsRepository::toItemStat);
+	}
+
+	public void warmUnusualLines(String cost, LocalDate from, LocalDate to, List<List<String>> groups, Double minAmountK, int limit) {
+		warmGroups(cost, from, to, groups, limit, cc -> unusualKey(cost, from, to, cc, minAmountK, limit),
+				apply -> UNUSUAL_LINES_GROUPED.replace("{groupApply}", apply),
+				p -> unusualParams(p, minAmountK), CostTopItemsRepository::toUnusualLine);
+	}
+
+	@FunctionalInterface
+	private interface RowReader<T> {
+		T read(ResultSet rs) throws SQLException;
+	}
+
+	private <T> void warmGroups(String cost, LocalDate from, LocalDate to, List<List<String>> groups, int limit,
+								java.util.function.Function<List<String>, String> keyOf,
+								java.util.function.UnaryOperator<String> sqlOf,
+								java.util.function.UnaryOperator<MapSqlParameterSource> paramsOf,
+								RowReader<T> reader) {
+
+		List<List<String>> missing = groups.stream().distinct().filter(cc -> !isCached(keyOf.apply(cc))).toList();
+
+		if (missing.isEmpty()) {
+			return;
+		}
+
+		MapSqlParameterSource params = params(from, to, missing.stream().flatMap(List::stream).distinct().toList(), limit);
+		StringBuilder apply = new StringBuilder("CROSS APPLY (SELECT CASE");
+		List<List<T>> rows = new java.util.ArrayList<>();
+
+		for (int i = 0; i < missing.size(); i++) {
+			apply.append(" WHEN CC IN (:grp").append(i).append(") THEN ").append(i);
+			params.addValue("grp" + i, missing.get(i));
+			rows.add(new java.util.ArrayList<>());
+		}
+		apply.append(" END AS Grp) g");
+
+		long startedAt = System.currentTimeMillis();
+
+		jdbcTemplate.query(base(cost) + sqlOf.apply(apply.toString()), paramsOf.apply(params),
+				(RowCallbackHandler) rs -> rows.get(rs.getInt("Grp")).add(reader.read(rs)));
+
+		logSlow(keyOf.apply(missing.get(0)), startedAt);
+
+		for (int i = 0; i < missing.size(); i++) {
+			put(keyOf.apply(missing.get(i)), to, rows.get(i));
+		}
 	}
 
 	/*
@@ -559,6 +715,35 @@ public class CostTopItemsRepository {
 		}));
 	}
 
+	// Tiền (K$, lớn trước) theo vật tư × cost center cho codes, và cho mọi vật tư của cost center ccName. codes rỗng -> rỗng
+	public List<CostItemCenterDto> findItemCenters(
+			String cost,
+			LocalDate from,
+			LocalDate to,
+			List<String> costCenters,
+			List<String> codes,
+			String ccName
+	) {
+
+		if (codes.isEmpty()) {
+			return List.of();
+		}
+
+		return new java.util.ArrayList<>(cached(key("itemCenters:" + ccName + codes, cost, from, to, costCenters, 0), to,
+				() -> jdbcTemplate.query(
+						base(cost) + ITEM_BY_COST_CENTER,
+						params(from, to, costCenters, 0)
+								.addValue("codes", codes)
+								.addValue("ccName", ccName, Types.NVARCHAR),
+						(rs, rowNum) -> new CostItemCenterDto(
+								rs.getString("Code"),
+								rs.getString("Name"),
+								rs.getString("CcName"),
+								getDouble(rs, "AmtK")
+						)
+				)));
+	}
+
 	public List<CostTopMachineDto> findTopMachines(
 			String cost,
 			LocalDate from,
@@ -652,7 +837,16 @@ public class CostTopItemsRepository {
 		return count != null ? count : 0;
 	}
 
-	// Category -> K$ (key "(trống)" nếu không có Category)
+	// Category trong dữ liệu trùng tên chỉ số / loại chi phí của màn hình (vd RM có Category "FC") -> "Category FC"
+	// (eval 2026-12-22 #142: "FC fell -0.51 K$" bị hiểu là target FC giảm)
+	private static final java.util.Set<String> AMBIGUOUS_CATEGORIES = java.util.Set.of("FC", "PL", "BP", "OT", "RM", "T&SL");
+
+	static String categoryLabel(String label) {
+		return label != null && AMBIGUOUS_CATEGORIES.contains(label.trim().toUpperCase(java.util.Locale.ROOT))
+				? "Category " + label.trim() : label;
+	}
+
+	// Category -> K$ (key "(trống)" nếu không có Category; trùng tên chỉ số -> categoryLabel)
 	public Map<String, Double> sumByCategory(
 			String cost,
 			LocalDate from,
@@ -660,7 +854,9 @@ public class CostTopItemsRepository {
 			List<String> costCenters
 	) {
 		return new LinkedHashMap<>(cached(key("sumByCategory", cost, from, to, costCenters, 0), to, () -> {
-			Map<String, Double> map = sumByLabel(base(cost) + SUM_BY_CATEGORY, from, to, costCenters);
+			Map<String, Double> map = new LinkedHashMap<>();
+			sumByLabel(base(cost) + SUM_BY_CATEGORY, from, to, costCenters)
+					.forEach((label, amount) -> map.merge(categoryLabel(label), amount, Double::sum));
 			// Mọi dòng đều thuộc 1 Category (kể cả "(trống)") -> tổng = tổng khung, nạp sẵn findTotal
 			if (!map.isEmpty()) {
 				seedTotal(cost, from, to, costCenters, map.values().stream().mapToDouble(Double::doubleValue).sum());

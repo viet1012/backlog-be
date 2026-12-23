@@ -68,6 +68,7 @@ public class CostMonitoringItemAnswers {
 	static final double SURGE_RATIO = 2.0;
 	static final double SURGE_MIN_K = 0.3;
 	static final double BIG_LINE_K = 1.0;
+	private static final int BIG_LINE_LIMIT = 3;
 	static final double PRICE_SPREAD_RATIO = 1.2;
 
 	private static final int MAX_FLAGS = 8;
@@ -509,18 +510,26 @@ public class CostMonitoringItemAnswers {
 
 	// Nạp trước (song song) thống kê tháng này + tháng nền của các khung vào cache repository (5 phút).
 	// Test 1622 ext-221: 6 khung × 2 truy vấn tuần tự mất 11 s lần đầu, lần sau 0.1 s. Lỗi -> bỏ qua (truy vấn lại tuần tự).
-	private void warm(List<CostMonitoringFocus> frames, Map<String, String> params) {
+	// Mỗi loại chi phí 1 truy vấn cho mọi bộ phận (kỳ chỉ phụ thuộc loại chi phí). unusual: thêm dòng xuất lớn (item_anomaly).
+	private void warm(List<CostMonitoringFocus> frames, Map<String, String> params, boolean unusual) {
 
 		if (frames.size() < 2) {
 			return;
 		}
 
 		try {
-			frames.parallelStream().forEach(frame -> {
-				Period p = period(params, frame.cost());
-				stats(frame, p);
-				repository.itemMonthly(frame.cost(), p.baseFrom(), p.baseTo(), costCenters(frame));
+			List<Runnable> tasks = new ArrayList<>();
+			costCentersByCost(frames).forEach((cost, groups) -> {
+				Period p = period(params, cost);
+				tasks.add(() -> repository.warmItemMonthly(cost, p.baseFrom(), p.baseTo(), groups));
+				if (!p.empty()) {
+					tasks.add(() -> repository.warmItemStats(cost, p.from(), p.to(), groups));
+					if (unusual) {
+						tasks.add(() -> repository.warmUnusualLines(cost, p.from(), p.to(), groups, BIG_LINE_K, BIG_LINE_LIMIT));
+					}
+				}
 			});
+			tasks.parallelStream().forEach(Runnable::run);
 		} catch (RuntimeException e) {
 			log.warn("Assistant item warm-up failed error={}", e.getClass().getSimpleName());
 		}
@@ -533,6 +542,14 @@ public class CostMonitoringItemAnswers {
 		}
 		int dash = code.indexOf('-');
 		return dash > 0 ? code.substring(0, dash) : null;
+	}
+
+	// Loại chi phí -> cost center của từng bộ phận trong danh sách khung
+	private static Map<String, List<List<String>>> costCentersByCost(List<CostMonitoringFocus> frames) {
+
+		Map<String, List<List<String>>> map = new LinkedHashMap<>();
+		frames.forEach(fr -> map.computeIfAbsent(fr.cost(), k -> new ArrayList<>()).add(costCenters(fr)));
+		return map;
 	}
 
 	private static List<String> costCenters(CostMonitoringFocus frame) {
@@ -683,7 +700,14 @@ public class CostMonitoringItemAnswers {
 		// Nạp trước (song song) thống kê các khung vào cache (test 0758: 6 khung × khoảng 3 tháng tuần tự 5.5–20 s)
 		if (frames.size() > 1) {
 			try {
-				frames.parallelStream().forEach(fr -> stats(fr, periodOf.apply(fr)));
+				Map<String, Period> periods = new LinkedHashMap<>();
+				frames.forEach(fr -> periods.computeIfAbsent(fr.cost(), k -> periodOf.apply(fr)));
+				costCentersByCost(frames).entrySet().parallelStream().forEach(e -> {
+					Period p = periods.get(e.getKey());
+					if (!p.empty()) {
+						repository.warmItemStats(e.getKey(), p.from(), p.to(), e.getValue());
+					}
+				});
 			} catch (RuntimeException e) {
 				log.warn("Assistant most-issued warm-up failed error={}", e.getClass().getSimpleName());
 			}
@@ -748,8 +772,8 @@ public class CostMonitoringItemAnswers {
 				sb.append(t(lang, "→ **Nhận định:** ", "→ **Assessment:** ")).append(list.size())
 						.append(t(lang, " mã xuất nhiều lần nhất chiếm ", " most frequently issued codes are "))
 						.append(String.format(Locale.ROOT, "%.0f%%", listShare))
-						.append(t(lang, span != null ? " chi phí khung trong khoảng" : " chi phí khung",
-								span != null ? " of the frame's cost in the range" : " of the frame's cost"))
+						.append(t(lang, span != null ? " chi phí trực tiếp của khung trong khoảng" : " chi phí trực tiếp của khung",
+								span != null ? " of the frame's direct cost in the range" : " of the frame's direct cost"))
 						// RM là thép / phôi (không phải vật tư tiêu hao) – eval 2026-11-11 #71
 						.append(listShare < 10 ? "RM".equals(frame.cost())
 								? t(lang, " (xuất thường xuyên nhưng mỗi mã giá trị nhỏ so với cả khung)", " (frequent issues, each code small vs the frame)")
@@ -757,7 +781,7 @@ public class CostMonitoringItemAnswers {
 						.append(t(lang, "; tiền tập trung ở **", "; money is concentrated in **"))
 						.append(CmText.itemLabel(topAmt.code(), topAmt.name(), lang)).append("** ").append(k2(topAmt.amountK()))
 						.append(" (").append(String.format(Locale.ROOT, "%.0f%%", nz(topAmt.amountK()) / frameTotal * 100))
-						.append(", ").append(topAmt.lines()).append(t(lang, " lần). ", " times). "))
+						.append(t(lang, " chi phí trực tiếp, ", " of direct cost, ")).append(topAmt.lines()).append(t(lang, " lần). ", " times). "))
 						.append(listShare < 10
 								? t(lang, "Muốn giảm chi nên xem nhóm giá trị lớn trước, không phải nhóm xuất nhiều lần.",
 								"To cut cost, look at high-value items first, not the frequently issued ones.")
@@ -1082,7 +1106,7 @@ public class CostMonitoringItemAnswers {
 	// Các vật tư đổi giá ≥ PRICE_CHANGE_PCT so với TB 3 tháng trước, xếp theo K$ ảnh hưởng
 	String priceChanges(List<CostMonitoringFocus> frames, Map<String, String> params, String lang) {
 
-		warm(frames, params);
+		warm(frames, params, false);
 
 		StringBuilder sb = new StringBuilder();
 		int compared = 0;
@@ -1171,7 +1195,7 @@ public class CostMonitoringItemAnswers {
 
 	String anomalies(List<CostMonitoringFocus> frames, Map<String, String> params, String lang) {
 
-		warm(frames, params);
+		warm(frames, params, true);
 
 		List<Flag> flags = new ArrayList<>();
 		int maxBaseMonths = 0;
@@ -1246,7 +1270,7 @@ public class CostMonitoringItemAnswers {
 			}
 
 			// 4. Dòng xuất lớn đơn lẻ / bản quyền – phần mềm
-			for (CostLineDto line : repository.findUnusualLines(frame.cost(), p.from(), p.to(), costCenters(frame), BIG_LINE_K, 3)) {
+			for (CostLineDto line : repository.findUnusualLines(frame.cost(), p.from(), p.to(), costCenters(frame), BIG_LINE_K, BIG_LINE_LIMIT)) {
 				double amount = nz(line.amountK());
 				flags.add(new Flag(name, CmText.itemLabel(line.code(), line.name(), lang),
 						t(lang, "1 dòng xuất lớn ", "single large issue line ") + k2(amount)
@@ -1296,10 +1320,10 @@ public class CostMonitoringItemAnswers {
 		sb.append('\n').append('_').append(t(lang,
 				"Tiêu chí: đơn giá tăng ≥ " + (int) PRICE_JUMP_PCT + "% (ảnh hưởng ≥ " + JUMP_MIN_IMPACT_K + " K$); xuất ≥ " + SURGE_RATIO
 						+ " lần nhịp TB " + BASELINE_MONTHS + " tháng (≥ " + SURGE_MIN_K + " K$); mã mới ≥ " + NEW_ITEM_MIN_K + " K$; 1 dòng ≥ "
-						+ BIG_LINE_K + " K$ hoặc bản quyền / phần mềm. Xếp theo K$ ảnh hưởng. Đây là gợi ý để kiểm tra, chưa khẳng định có sai phạm. ",
+						+ BIG_LINE_K + " K$ (đã trừ hàng trả kho) hoặc bản quyền / phần mềm. Xếp theo K$ ảnh hưởng. Đây là gợi ý để kiểm tra, chưa khẳng định có sai phạm. ",
 				"Criteria: unit price up ≥ " + (int) PRICE_JUMP_PCT + "% (impact ≥ " + JUMP_MIN_IMPACT_K + " K$); issued ≥ " + SURGE_RATIO
 						+ "× the " + BASELINE_MONTHS + "-month pace (≥ " + SURGE_MIN_K + " K$); new code ≥ " + NEW_ITEM_MIN_K + " K$; single line ≥ "
-						+ BIG_LINE_K + " K$ or license / software. Sorted by impact. These are pointers to check, not findings of wrongdoing. "))
+						+ BIG_LINE_K + " K$ (net of returns) or license / software. Sorted by impact. These are pointers to check, not findings of wrongdoing. "))
 				.append(dataNote(lang)).append('_');
 
 		return sb.toString().trim();
@@ -1310,7 +1334,9 @@ public class CostMonitoringItemAnswers {
 	// NHẬN ĐỊNH (phần "AI": số nói lên điều gì + nên làm gì; tính bằng code)
 	// =========================================================
 
-	// "**Nhận định:** 58 vật tư đáng kiểm tra, giá trị liên quan ~32 K$. Nhiều nhất là xuất tăng vọt (40 mục, 21 K$), tập
+	// Số K$ = Σ impactK: chỉ phần tăng so với bình thường (vượt nhịp / tăng giá), KHÔNG phải tổng tiền các món -> phải ghi rõ
+	// (eval 2026-12-22: "13 vật tư, khoảng 10.58 K$" trong khi 8 món liệt kê đã 11.01 K$).
+	// "**Nhận định:** 58 vật tư đáng kiểm tra, phần tăng bất thường ~32 K$ (…). Nhiều nhất là xuất tăng vọt (40 mục, 21 K$), tập
 	//  trung ở PRESS RM (30 mục).\n**Nên làm:** kiểm tra trước 3 mục đầu (tổng 6.2 K$); hỏi bộ phận sử dụng …"
 	private static String anomalyInsight(List<Flag> flags, String lang) {
 
@@ -1333,15 +1359,16 @@ public class CostMonitoringItemAnswers {
 
 		StringBuilder sb = new StringBuilder();
 		sb.append(t(lang, "**Nhận định:** ", "**Assessment:** ")).append(flags.size())
-				.append(t(lang, " vật tư đáng kiểm tra, giá trị liên quan khoảng ", " items worth checking, about "))
-				.append(k2(total)).append(t(lang, ". Nhiều nhất là ", " involved. Mostly ")).append(typeLabel(topType.getKey(), lang))
+				.append(t(lang, " vật tư đáng kiểm tra, phần tăng bất thường khoảng ", " items worth checking, abnormal increase about "))
+				.append(k2(total)).append(t(lang, " (chỉ tính phần tăng so với bình thường, không phải tổng tiền các món này). Nhiều nhất là ",
+						" (only the increase over normal, not the total cost of these items). Mostly ")).append(typeLabel(topType.getKey(), lang))
 				.append(" (").append((int) topType.getValue()[0]).append(t(lang, " mục, ", " items, ")).append(k2(topType.getValue()[1])).append(')');
 		if (byFrame.size() > 1) {
 			sb.append(t(lang, ", tập trung ở ", ", concentrated in ")).append(topFrame.getKey())
 					.append(" (").append(topFrame.getValue()).append(t(lang, " mục)", " items)"));
 		}
 		sb.append(".\n").append(t(lang, "**Nên làm:** kiểm tra trước ", "**Next step:** check the first "))
-				.append(first).append(t(lang, " mục đầu (tổng ", " items first (total ")).append(k2(firstSum)).append("); ")
+				.append(first).append(t(lang, " mục đầu (phần tăng bất thường ", " items first (abnormal increase ")).append(k2(firstSum)).append("); ")
 				.append(typeAdvice(topType.getKey(), lang)).append('.');
 
 		return sb.toString();
@@ -1384,6 +1411,84 @@ public class CostMonitoringItemAnswers {
 		}
 
 		return sb.toString();
+	}
+
+	// =========================================================
+	// PHÁT SINH 1 LẦN HAY LẶP LẠI (ItemInsightTool mode=recurring; test câu mở 2026-12-23: LLM chỉ có số tháng này nên
+	// không phân loại được). Top vật tư theo K$ tháng này, đối chiếu từng tháng trong 3 tháng trước:
+	//   xuất đủ mọi tháng trước = lặp lại; không tháng nào = mới phát sinh; còn lại = không đều.
+	// Mã biến thể ("M0012637-RX") chưa từng xuất nhưng mã gốc đã xuất: ghi rõ, không coi là mới phát sinh.
+	// =========================================================
+
+	private static final int RECURRING_LIMIT = 10;
+
+	String recurring(List<CostMonitoringFocus> frames, Map<String, String> params, String lang) {
+
+		StringBuilder sb = new StringBuilder();
+
+		for (CostMonitoringFocus frame : frames) {
+
+			Period p = period(params, frame.cost());
+			int baseMonths = p.empty() ? 0 : baselineMonths(frame, p);
+
+			// Gộp theo mã (1 mã có thể có nhiều đơn vị tính)
+			Map<String, Double> now = new LinkedHashMap<>();
+			Map<String, String> names = new LinkedHashMap<>();
+			for (CostItemStatDto s : stats(frame, p)) {
+				now.merge(s.code(), nz(s.amountK()), Double::sum);
+				names.putIfAbsent(s.code(), s.name());
+			}
+			List<Map.Entry<String, Double>> top = now.entrySet().stream()
+					.filter(e -> e.getKey() != null && e.getValue() > 0)
+					.sorted(Map.Entry.<String, Double>comparingByValue().reversed())
+					.limit(RECURRING_LIMIT)
+					.toList();
+
+			if (top.isEmpty() || baseMonths == 0) {
+				continue;
+			}
+
+			Map<String, Map<String, Double>> before = new LinkedHashMap<>();
+			for (CostItemStatDto mo : repository.itemMonthly(frame.cost(), p.baseFrom(), p.baseTo(), costCenters(frame))) {
+				before.computeIfAbsent(mo.code(), k -> new java.util.TreeMap<>()).merge(mo.period(), nz(mo.amountK()), Double::sum);
+			}
+
+			sb.append(frame.div()).append(' ').append(frame.cost())
+					.append(t(lang, "|Tháng này=", "|This month=")).append(p.range())
+					.append(t(lang, "|Số tháng trước có dữ liệu=", "|Previous months with data=")).append(baseMonths)
+					.append(t(lang, "|chỉ chi phí trực tiếp", "|direct cost only")).append('\n');
+			sb.append(t(lang, "[Top vật tư tháng này: một lần hay lặp lại] cột=Vật tư (Code)|K$ tháng này|phân loại|K$ các tháng trước",
+					"[Top items this month: one-off or recurring] cols=Item (Code)|K$ this month|class|K$ in previous months")).append('\n');
+
+			for (Map.Entry<String, Double> e : top) {
+
+				Map<String, Double> months = before.getOrDefault(e.getKey(), Map.of());
+				long issued = months.values().stream().filter(v -> v > 0).count();
+				String root = rootCode(e.getKey());
+
+				String type = issued >= baseMonths && baseMonths >= 2 ? t(lang, "lặp lại hằng tháng", "recurring every month")
+						: issued > 0 ? t(lang, "không đều (có ở ", "irregular (issued in ") + issued + "/" + baseMonths
+						+ t(lang, " tháng trước)", " previous months)")
+						: root != null && before.containsKey(root)
+						? t(lang, "mã biến thể, các tháng trước xuất mã gốc ", "variant code, base code issued before: ") + root
+						: t(lang, "mới phát sinh, các tháng trước không xuất", "new this month, not issued in previous months");
+
+				sb.append(CmText.itemLabel(e.getKey(), names.get(e.getKey()), lang))
+						.append('|').append(k2(e.getValue()))
+						.append('|').append(type)
+						.append('|').append(months.isEmpty() ? "-" : String.join("; ", months.entrySet().stream()
+								.map(mo -> mo.getKey() + " " + k2(mo.getValue())).toList()))
+						.append('\n');
+			}
+		}
+
+		if (sb.length() == 0) {
+			return null;
+		}
+
+		return sb.append(t(lang, "Ghi chú: \"mới phát sinh\" chưa chắc là khoản một lần (có thể lặp lại từ tháng sau); ",
+						"Note: \"new this month\" is not necessarily one-off (it may recur from next month); "))
+				.append(dataNote(lang)).toString();
 	}
 
 	private static String typeLabel(String type, String lang) {

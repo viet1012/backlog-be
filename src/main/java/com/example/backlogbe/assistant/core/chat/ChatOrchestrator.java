@@ -13,6 +13,7 @@ import com.example.backlogbe.assistant.core.api.dto.AssistantSource;
 import com.example.backlogbe.assistant.core.api.dto.AssistantSuggestion;
 import com.example.backlogbe.assistant.core.api.dto.ChatMessage;
 import com.example.backlogbe.assistant.core.api.dto.ToolCall;
+import com.example.backlogbe.assistant.core.llm.LlmBusyException;
 import com.example.backlogbe.assistant.core.llm.LlmCircuitBreaker;
 import com.example.backlogbe.assistant.core.llm.LlmClient;
 import com.example.backlogbe.assistant.core.llm.LlmConcurrencyLimiter;
@@ -166,7 +167,9 @@ public class ChatOrchestrator {
 		try {
 			AssistantChatResponse response = doChat(request, trace, clientKey);
 			trace.success(response.answer());
-			return response;
+			return trace.usedEngine() == null ? response
+					: response.withAnsweredBy(new AssistantChatResponse.AnsweredBy(
+							trace.usedEngine(), trace.usedModel(), trace.fallback()));
 
 		} catch (RuntimeException e) {
 			trace.failure(AssistantExceptionHandler.codeOf(e), e.getMessage());
@@ -189,6 +192,7 @@ public class ChatOrchestrator {
 		String screenKey = validateScreenKey(request.screenKey());
 		String question = validateQuestion(request.question());
 		Map<String, String> params = validateParams(request.params());
+		boolean localOnly = isLocalOnly(request.engine());
 		List<ChatMessage> history = sanitizeHistory(request.history());
 		// Câu hỏi tiếng Anh / Nhật rõ ràng -> trả lời bằng ngôn ngữ đó dù FE gửi lang=vi
 		String replyLang = PromptGuard.effectiveLang(question, validateLang(request.lang()));
@@ -201,8 +205,9 @@ public class ChatOrchestrator {
 		trace.request(screenKey, replyLang, params, question);
 
 		Route localRoute = new Route(llmClient, circuitBreaker, assistantProperties.getLlm().getModel(),
-				reasoningEffort(question), assistantProperties.getLlm().getPromptTokenWarn(), MAX_TOTAL_DURATION);
-		trace.model(localRoute.model(), localRoute.effort());
+				reasoningEffort(question), assistantProperties.getLlm().getPromptTokenWarn(),
+				assistantProperties.getLlm().getCharsPerToken(), 0, MAX_TOTAL_DURATION, false);
+		trace.model(AssistantAuditTrace.ENGINE_LOCAL, localRoute.model(), localRoute.effort());
 
 		long start = System.nanoTime();
 		int[] llmCalls = {0};
@@ -243,7 +248,8 @@ public class ChatOrchestrator {
 					QuestionMonthDetector.plan(matchQuestion, supportsMonth, params, YearMonth.now());
 
 			// Hướng dẫn trả lời của màn hình (chỉ câu hỏi theo tháng đang xem; params tháng đang xem = params gốc)
-			AnswerGuide guide = answerGuide(module, screenKey, matchQuestion, plan, params, lang);
+			List<String> previousQuestions = previousQuestions(history, screenKey, japanese);
+			AnswerGuide guide = answerGuide(module, screenKey, matchQuestion, previousQuestions, plan, params, lang);
 			trace.intentMatch(guide != null ? guide.intentMatch() : null);
 
 			// Câu trả lời template: code render sẵn -> không context / pre-fetch / LLM, không giữ suất LLM
@@ -270,19 +276,22 @@ public class ChatOrchestrator {
 				rateLimiter.checkLlm(clientKey);
 			}
 
-			// Claude (nếu được phép) hoặc LLM nội bộ
-			Route claudeRoute = claudeRoute(trace.verifiedUserId(), screenKey, guide);
+			// Claude (nếu được phép) hoặc LLM nội bộ; request.engine = "local" -> luôn LLM nội bộ
+			Route claudeRoute = localOnly ? null : claudeRoute(trace.verifiedUserId(), screenKey, guide);
 
 			if (claudeRoute != null) {
-				trace.model(claudeRoute.model(), claudeRoute.effort());
+				trace.model(AssistantAuditTrace.ENGINE_CLAUDE, claudeRoute.model(), claudeRoute.effort());
 			} else if (toTranslate == null) {
 				checkLocalCircuit(screenKey);
 			}
 
-			int promptTokenWarn = (claudeRoute != null ? claudeRoute : localRoute).promptTokenWarn();
+			Route firstRoute = claudeRoute != null ? claudeRoute : localRoute;
+			int promptTokenWarn = firstRoute.promptTokenWarn();
 
-			// Giữ 1 suất đồng thời cho cả câu hỏi (context + mọi lần gọi LLM); đầy thì xếp hàng chờ (LlmConcurrencyLimiter)
-			Supplier<String> llmAnswer = () -> concurrencyLimiter.run(() -> {
+			// Giữ 1 suất đồng thời cho cả câu hỏi (context + mọi lần gọi LLM); đầy thì xếp hàng chờ (LlmConcurrencyLimiter).
+			// Claude có suất riêng, chỉ lấy suất LLM nội bộ khi phải chạy lại bằng LLM nội bộ
+			LlmConcurrencyLimiter limiter = claudeRoute != null ? claudeProvider.concurrencyLimiter() : concurrencyLimiter;
+			Supplier<String> llmAnswer = () -> limiter.run(() -> {
 
 				// Có sẵn template để trả thay: LLM đang lỗi -> báo lỗi tại đây để dùng template
 				if (claudeRoute == null && toTranslate != null) {
@@ -319,8 +328,8 @@ public class ChatOrchestrator {
 				List<String> questionHints = new ArrayList<>();
 				PrefetchStats prefetchStats = new PrefetchStats();
 				stepStart = System.nanoTime();
-				context = prefetch(module, screenKey, matchQuestion, context, tools, prefetchMonths(plan, builtMonths),
-						monthScope, lang, sources, questionHints, prefetchStats, trace);
+				Prefetched prefetched = prefetch(module, screenKey, matchQuestion, context, tools, prefetchMonths(plan, builtMonths),
+						monthScope, lang, firstRoute.toolResultMaxChars(), sources, questionHints, prefetchStats, trace);
 				trace.prefetchMs(logStep("prefetch", stepStart));
 
 				String annotated = annotateQuestion(question, plan, builtMonths, noDataMonths, lang);
@@ -343,11 +352,11 @@ public class ChatOrchestrator {
 				trace.answerGuide(guide != null ? guide.intent() : null, conclusion != null, toolChoice);
 
 				List<ChatMessage> messages =
-						promptBuilder.build(screenKey, context, history, annotated, replyLang, questionHints, conclusion);
+						promptBuilder.build(screenKey, prefetched.context(), history, annotated, replyLang, questionHints, conclusion);
 
 				// Kích thước prompt (audit + WARN khi gần Context Length)
 				int promptChars = promptChars(messages);
-				int estimatedTokens = estimateTokens(promptChars);
+				int estimatedTokens = estimateTokens(promptChars, firstRoute.charsPerToken());
 				trace.prompt(promptChars, estimatedTokens, conclusion);
 
 				if (estimatedTokens > promptTokenWarn) {
@@ -374,13 +383,20 @@ public class ChatOrchestrator {
 						sources.clear();
 						sources.addAll(sourcesBefore);
 						checkLocalCircuit(screenKey);
-						trace.model(localRoute.model(), localRoute.effort());
+						trace.fallbackToLocal(localRoute.model(), localRoute.effort());
 					}
 				}
 
-				if (raw == null) {
+				if (raw == null && claudeRoute == null) {
 					raw = runConversation(localRoute, screenKey, messages, tools, toolChoice, params, monthScope, lang,
 							llmCalls, promptTokens, deadlineNanos, sources, trace);
+
+				} else if (raw == null) {
+					// Kết quả pre-fetch cắt theo giới hạn của tool: bản gửi Claude có thể vượt Context Length của LLM nội bộ
+					List<ChatMessage> localMessages = promptBuilder.build(screenKey, prefetched.localContext(), history,
+							annotated, replyLang, questionHints, conclusion);
+					raw = concurrencyLimiter.run(() -> runConversation(localRoute, screenKey, localMessages, tools, toolChoice,
+							params, monthScope, lang, llmCalls, promptTokens, deadlineNanos, sources, trace));
 				}
 
 				// Câu trả lời chép nguyên văn system prompt -> thay bằng câu từ chối
@@ -396,7 +412,7 @@ public class ChatOrchestrator {
 			String answer;
 			try {
 				answer = llmAnswer.get();
-			} catch (LlmUnavailableException e) {
+			} catch (LlmUnavailableException | LlmBusyException e) {
 				if (toTranslate == null) {
 					throw e;
 				}
@@ -433,15 +449,31 @@ public class ChatOrchestrator {
 	// CHỌN LLM
 	// =========================================================
 
-	// LLM dùng cho 1 câu hỏi và các giới hạn riêng của nó. maxDuration: tổng thời gian cho cả vòng tool calling
+	// LLM dùng cho 1 câu hỏi và các giới hạn riêng của nó. maxDuration: tổng thời gian cho cả vòng tool calling.
+	// toolResultMaxChars: mỗi kết quả tool được dài ít nhất bấy nhiêu ký tự; 0 = theo AssistantTool.maxResultLength
+	// retryEmpty: trả content rỗng (không phải từ chối / hết max_tokens) thì hỏi lại 1 lần trước khi báo lỗi
 	private record Route(
 			LlmClient client,
 			LlmCircuitBreaker breaker,
 			String model,
 			String effort,
 			int promptTokenWarn,
-			Duration maxDuration
+			double charsPerToken,
+			int toolResultMaxChars,
+			Duration maxDuration,
+			boolean retryEmpty
 	) {
+	}
+
+	// engine của request: trống / "auto" -> false; "local" -> true
+	private static boolean isLocalOnly(String engine) {
+		if (engine == null || engine.isBlank() || "auto".equals(engine.trim())) {
+			return false;
+		}
+		if (AssistantAuditTrace.ENGINE_LOCAL.equals(engine.trim())) {
+			return true;
+		}
+		throw new IllegalArgumentException("engine must be auto or local.");
 	}
 
 	// null = không dùng Claude cho câu hỏi này (tắt, màn hình / người dùng không được phép, hết ngân sách, đang lỗi)
@@ -451,7 +483,8 @@ public class ChatOrchestrator {
 
 		return claudeProvider.open(verifiedUserId, screenKey, guide != null ? guide.intent() : null)
 				.map(client -> new Route(client, claudeProvider.circuitBreaker(), config.getModel(), config.getEffort(),
-						config.getPromptTokenWarn(), Duration.ofSeconds(Math.max(1, config.getConversationTimeoutSeconds()))))
+						config.getPromptTokenWarn(), config.getCharsPerToken(), config.getToolResultMaxChars(),
+						Duration.ofSeconds(Math.max(1, config.getConversationTimeoutSeconds())), true))
 				.orElse(null);
 	}
 
@@ -502,6 +535,8 @@ public class ChatOrchestrator {
 		int toolRounds = 0;
 		// Content là token điều khiển (vd "commentary to=functions?"): gọi lại 1 lần không gửi tools
 		boolean forceNoTools = false;
+		// Content rỗng: đã hỏi lại (route.retryEmpty)
+		boolean retriedEmpty = false;
 
 		while (true) {
 
@@ -566,6 +601,15 @@ public class ChatOrchestrator {
 				throw new LlmEmptyException(response.finishReason());
 			}
 
+			// Model kết thúc bình thường nhưng không viết gì (test 2026-12-23: 170 token, content rỗng): gửi lại y nguyên dễ
+			// rỗng tiếp -> thêm 1 câu yêu cầu viết câu trả lời, đúng 1 lần. Vẫn rỗng -> answerOrThrow
+			if (route.retryEmpty() && !retriedEmpty && isEmptyStop(response)) {
+				log.warn("Assistant: empty answer, ask again rid={} screenKey={}", RequestTiming.rid(), screenKey);
+				retriedEmpty = true;
+				messages.add(ChatMessage.user(PromptBuilder.LANG_EN.equals(lang) ? EMPTY_RETRY_EN : EMPTY_RETRY_VI));
+				continue;
+			}
+
 			// Đã cấm gọi tool (pre-fetch đủ): không chạy tool_calls dù server trả về
 			if (toolsDisabled && response.hasToolCalls()) {
 
@@ -595,11 +639,13 @@ public class ChatOrchestrator {
 
 			// Ngân sách ký tự cho mỗi kết quả tool của vòng này, để lần gọi sau không vượt promptTokenWarn
 			// (audit 2026-11-17: 75/319 lần gọi vượt Context Length 16384 do kết quả tool nối dồn qua các vòng)
-			int budgetChars = toolResultBudgetChars(route.promptTokenWarn(), actualPrompt, response.toolCalls().size());
+			int budgetChars = toolResultBudgetChars(route.promptTokenWarn(), actualPrompt, response.toolCalls().size(),
+					route.charsPerToken());
 			int cut = 0;
 
 			for (ToolCall call : response.toolCalls()) {
-				String result = runTool(toolsByName.get(call.name()), call, screenParams, monthScope, lang, toolRounds, sources, trace);
+				String result = runTool(toolsByName.get(call.name()), call, screenParams, monthScope, lang, toolRounds,
+						route.toolResultMaxChars(), sources, trace);
 				String fitted = budgetChars > 0 ? truncateToolResult(result, budgetChars) : result;
 				if (fitted.length() < result.length()) {
 					cut++;
@@ -625,6 +671,7 @@ public class ChatOrchestrator {
 	//   với params của tháng đó (ToolMonthScope.paramsFor).
 	// hintsOut: quy tắc khớp nhưng không có tool nào của quy tắc ra kết quả -> rule.fallbackHint(lang)
 	//   (tool đã ra kết quả nhờ quy tắc khác cũng tính là có kết quả).
+	// toolResultMaxChars: như Route.toolResultMaxChars của LLM sẽ gọi.
 	// =========================================================
 
 	private static final int PREFETCH_ROUND = 0;
@@ -639,7 +686,11 @@ public class ChatOrchestrator {
 		}
 	}
 
-	private String prefetch(
+	// context: cho LLM sẽ gọi; localContext: cùng dữ liệu, mỗi kết quả cắt theo AssistantTool.maxResultLength (LLM nội bộ)
+	private record Prefetched(String context, String localContext) {
+	}
+
+	private Prefetched prefetch(
 			ScreenModule module,
 			String screenKey,
 			String question,
@@ -648,6 +699,7 @@ public class ChatOrchestrator {
 			List<YearMonth> months,
 			ToolMonthScope monthScope,
 			String lang,
+			int toolResultMaxChars,
 			Set<AssistantSource> sources,
 			List<String> hintsOut,
 			PrefetchStats statsOut,
@@ -657,7 +709,7 @@ public class ChatOrchestrator {
 		List<PrefetchRule> rules = module != null ? module.prefetchRules() : List.of();
 
 		if (rules == null || rules.isEmpty()) {
-			return context;
+			return new Prefetched(context, context);
 		}
 
 		Map<String, AssistantTool> toolsByName = new HashMap<>();
@@ -665,6 +717,7 @@ public class ChatOrchestrator {
 
 		// tên tool -> các kết quả thành công (giữ thứ tự)
 		Map<String, List<String>> results = new LinkedHashMap<>();
+		Map<String, List<String>> localResults = new LinkedHashMap<>();
 		// quy tắc khớp -> tên tool của quy tắc
 		Map<PrefetchRule, Set<String>> matched = new LinkedHashMap<>();
 
@@ -690,10 +743,13 @@ public class ChatOrchestrator {
 						continue;
 					}
 
-					String result = runTool(tool, call, params, monthScope, lang, PREFETCH_ROUND, sources, trace);
+					String result = runTool(tool, call, params, monthScope, lang, PREFETCH_ROUND, toolResultMaxChars,
+							sources, trace);
 
 					if (result != null && !result.isBlank() && !result.startsWith("error=")) {
 						results.computeIfAbsent(call.name(), k -> new ArrayList<>()).add(result);
+						localResults.computeIfAbsent(call.name(), k -> new ArrayList<>())
+								.add(truncateToolResult(result, tool.maxResultLength(parseArguments(call.arguments()))));
 						statsOut.succeeded++;
 					} else {
 						statsOut.failed++;
@@ -709,6 +765,11 @@ public class ChatOrchestrator {
 				hintsOut.add(hint);
 			}
 		}
+
+		return new Prefetched(appendPrefetched(context, results), appendPrefetched(context, localResults));
+	}
+
+	private static String appendPrefetched(String context, Map<String, List<String>> results) {
 
 		if (results.isEmpty()) {
 			return context;
@@ -732,10 +793,19 @@ public class ChatOrchestrator {
 	// tháng đang xem. Lỗi -> null (log WARN tên lỗi, không log nội dung).
 	// =========================================================
 
+	// Các câu người dùng đã hỏi trước trong hội thoại (cũ -> mới), cùng dạng với câu dùng để nhận diện
+	private List<String> previousQuestions(List<ChatMessage> history, String screenKey, boolean japanese) {
+		return history.stream()
+				.filter(m -> ChatMessage.USER.equals(m.role()))
+				.map(m -> japanese ? japaneseNormalizer.normalize(m.content(), screenKey) : m.content())
+				.toList();
+	}
+
 	private static AnswerGuide answerGuide(
 			ScreenModule module,
 			String screenKey,
 			String question,
+			List<String> previousQuestions,
 			QuestionMonthDetector.MonthPlan plan,
 			Map<String, String> params,
 			String lang
@@ -781,7 +851,7 @@ public class ChatOrchestrator {
 		}
 
 		try {
-			return module.answerGuide(question, params, lang);
+			return module.answerGuide(question, previousQuestions, params, lang);
 		} catch (RuntimeException e) {
 			log.warn("Assistant: cannot build answer guide screenKey={} error={}",
 					screenKey, e.getClass().getSimpleName());
@@ -974,6 +1044,7 @@ public class ChatOrchestrator {
 			ToolMonthScope monthScope,
 			String lang,
 			int round,
+			int toolResultMaxChars,
 			Set<AssistantSource> sources,
 			AssistantAuditTrace trace
 	) {
@@ -1006,7 +1077,7 @@ public class ChatOrchestrator {
 				log.debug("Assistant tool result: name={} round={}\n{}", call.name(), round, result);
 			}
 
-			return output = truncateToolResult(result, tool.maxResultLength(args));
+			return output = truncateToolResult(result, Math.max(toolResultMaxChars, tool.maxResultLength(args)));
 
 		} catch (IllegalArgumentException e) {
 			outcome = "invalid_argument";
@@ -1073,7 +1144,7 @@ public class ChatOrchestrator {
 	// Số ký tự tối đa cho mỗi kết quả tool của vòng hiện tại: (promptTokenWarn − promptTokens lần gọi vừa rồi
 	// − phần tool_calls) × charsPerToken, chia đều cho các tool; không nhỏ hơn MIN_TOOL_RESULT_CHARS.
 	// Server không trả promptTokens -> -1 (chỉ giới hạn theo tool, như cũ).
-	int toolResultBudgetChars(int promptTokenWarn, Integer promptTokens, int toolCount) {
+	static int toolResultBudgetChars(int promptTokenWarn, Integer promptTokens, int toolCount, double charsPerToken) {
 
 		if (promptTokens == null || toolCount <= 0) {
 			return -1;
@@ -1081,7 +1152,7 @@ public class ChatOrchestrator {
 
 		int freeTokens = promptTokenWarn - promptTokens - TOOL_CALL_MESSAGE_TOKENS;
 		long chars = (long) Math.floor(
-				Math.max(0, freeTokens) * assistantProperties.getLlm().getCharsPerToken() / toolCount);
+				Math.max(0, freeTokens) * charsPerToken / toolCount);
 
 		return (int) Math.max(MIN_TOOL_RESULT_CHARS, Math.min(Integer.MAX_VALUE, chars));
 	}
@@ -1114,6 +1185,16 @@ public class ChatOrchestrator {
 				.orElse(null);
 	}
 
+	private static final String EMPTY_RETRY_VI = "Bạn chưa viết câu trả lời. Hãy viết ngay câu trả lời cho câu hỏi trên.";
+	private static final String EMPTY_RETRY_EN =
+			"You have not written an answer yet. Write the answer to the question above now, in the language already requested.";
+
+	// "stop" = kết thúc bình thường; "length" (hết max_tokens) và "refusal" (từ chối) thì hỏi lại cũng không khác
+	private static boolean isEmptyStop(LlmResponse response) {
+		return !response.hasToolCalls() && "stop".equals(response.finishReason())
+				&& (response.content() == null || response.content().isBlank());
+	}
+
 	private static String answerOrThrow(LlmResponse response) {
 
 		if (response.content() != null && !response.content().isBlank()) {
@@ -1141,10 +1222,9 @@ public class ChatOrchestrator {
 		return total;
 	}
 
-	// Ước tính token = ký tự / assistant.llm.chars-per-token (≤ 0 -> 3.0)
-	private int estimateTokens(int chars) {
-		double ratio = assistantProperties.getLlm().getCharsPerToken();
-		return (int) Math.ceil(chars / (ratio > 0 ? ratio : 3.0));
+	// Ước tính token = ký tự / chars-per-token của LLM sẽ gọi (≤ 0 -> 3.0)
+	private static int estimateTokens(int chars, double charsPerToken) {
+		return (int) Math.ceil(chars / (charsPerToken > 0 ? charsPerToken : 3.0));
 	}
 
 	// 1 dòng INFO mỗi bước dựng prompt (không log nội dung); trả về số ms (dùng cho audit)

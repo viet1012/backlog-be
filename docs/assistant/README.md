@@ -139,6 +139,8 @@ Câu trả lời template vẫn không gọi LLM nào, không tốn token.
 | Chi phí | Thêm 1 dòng `[KVH].dbo.F2_ProductionControl_AssistantLlmUsage` | Log WARN; chi phí vẫn cộng vào ngân sách trong bộ nhớ |
 
 - Một câu hỏi có gọi tool gồm nhiều lần gọi API, nên có nhiều dòng audit và nhiều dòng chi phí.
+- Claude kết thúc bình thường (`stop`) nhưng content rỗng: hỏi lại đúng 1 lần, thêm câu yêu cầu viết câu trả lời (`Route.retryEmpty`; log `empty answer, ask again`).
+  Lần này cũng là 1 lần gọi API riêng: có START / END và tính chi phí. Vẫn rỗng, bị từ chối hoặc hết `max_tokens` → về LM Studio.
 - Khi về LM Studio, câu hỏi chạy lại từ prompt gốc. Claude được tối đa 90 giây, phần còn lại của 170 giây dành cho LM Studio.
 - `claude.audit_log` chỉ làm bằng chứng audit: không dùng để debug, làm báo cáo, theo dõi nhân viên. Xem chi phí thì dùng
   `F2_ProductionControl_AssistantLlmUsage` (`sql/08_assistant_llm_usage.sql`, có sẵn câu truy vấn theo ngày / theo loại câu hỏi); bảng này không có
@@ -158,9 +160,13 @@ Câu trả lời template vẫn không gọi LLM nào, không tốn token.
 | `assistant.claude.max-tokens` | Mặc định 16000, gồm cả token suy luận |
 | `assistant.claude.timeout-seconds` | Timeout mỗi lần gọi (mặc định 60) |
 | `assistant.claude.conversation-timeout-seconds` | Tổng thời gian Claude cho 1 câu hỏi (mặc định 90) |
-| `assistant.claude.prompt-token-warn` | Như `assistant.llm.prompt-token-warn`, riêng cho Claude (mặc định 40000) |
-| `assistant.claude.daily-budget-usd` | USD / ngày, tổng cả app (mặc định 5, người dùng xác nhận 2026-12-16); `0` = không giới hạn |
-| `assistant.claude.price.input` / `output` / `cache-read` / `cache-write` | USD / 1 triệu token |
+| `assistant.claude.max-concurrent` | Số câu hỏi Claude xử lý đồng thời (mặc định 8), tách khỏi `assistant.llm.max-concurrent`; hàng đợi theo `assistant.llm.queue-timeout-seconds` / `max-queue` |
+| `assistant.claude.cache-ttl` | Thời gian giữ cache prompt: `1h` (mặc định) hoặc `5m`. Mỗi lần đọc cache tính lại thời gian. `1h` rẻ hơn khi các câu hỏi thường cách nhau 5–60 phút |
+| `assistant.claude.prompt-token-warn` | Như `assistant.llm.prompt-token-warn`, riêng cho Claude (mặc định 60000; prompt gốc thực tế 33k–43k) |
+| `assistant.claude.chars-per-token` | Như `assistant.llm.chars-per-token`, riêng cho Claude (mặc định 1.5, đo từ audit 2026-12-16/17) |
+| `assistant.claude.tool-result-max-chars` | Mỗi kết quả tool / pre-fetch gửi Claude được dài ít nhất bấy nhiêu ký tự (mặc định 8000), thay giới hạn riêng của tool (3000) đặt cho LM Studio. Về LM Studio thì cắt lại theo giới hạn của tool |
+| `assistant.claude.daily-budget-usd` | USD / ngày, tổng cả app (mặc định trong code 5; `application.properties` đang đặt 15, người dùng nâng 2026-12-23); `0` = không giới hạn |
+| `assistant.claude.price.input` / `output` / `cache-read` / `cache-write` / `cache-write-1h` | USD / 1 triệu token (`cache-write` = ghi cache 5 phút, `cache-write-1h` = ghi cache 1 giờ, mặc định 8) |
 | `assistant.claude.workspace`, `assistant.claude.app-code` | `SPC-KVH`, `backlog-be-assistant` (tên app tự đặt, ghi vào cột `AppCode`) |
 | `assistant.claude.audit-db.url` / `username` | DB chứa 2 procedure. Cổng 1433 và `trustServerCertificate=true`: cần xác nhận với IT Infra |
 | `assistant.claude.audit-db.password` | Lấy từ biến môi trường `CLAUDE_AUDIT_DB_PASSWORD`. Không ghi vào file |
@@ -259,6 +265,9 @@ src/main/resources/assistant/
     giảm nhiều nhất giữa 2 tháng đó (`sumByItem`); tháng đang chạy chỉ nêu dự báo. Bất thường vật tư theo khoảng → `item_anomaly`
     của tháng đang xem (nếu nằm trong khoảng) hoặc tháng cuối khoảng, dòng đầu nói rõ "tính theo từng tháng".
     "Vì sao" khác (Ratio, > 2 khung, vật tư…) / ngày / khác → LLM. Template 1 tháng (manager, lookup, tổng quan) không dùng cho câu hỏi khoảng.
+  - Câu chi tiết vật tư nhiều bộ phận (`item_most_issued`, `item_anomaly`, `item_price`): `CostTopItemsRepository.warmItemStats / warmItemMonthly /
+    warmUnusualLines` đọc bảng 1 lần cho mỗi loại chi phí rồi tách theo bộ phận vào cache (trước: 1 truy vấn / khung). Lỗi → tự quay về truy vấn từng khung.
+    Truy vấn tổng hợp ≥ 2 s ghi log `Assistant cost query slow kind=… cost=… ms=…`.
   - Hiệu năng câu hỏi theo khoảng: truy vấn các khung chạy song song trước khi dựng câu trả lời (warm); truy vấn top vật tư /
     cost center lấy kèm tổng khung (`SUM(SUM(Amt)) OVER ()` → nạp sẵn cache `findTotal`, bớt 1 truy vấn / khung); cache
     repository 6 giờ cho kỳ đã kết thúc hẳn (`toDate` trước đầu tháng hiện tại), 5 phút cho kỳ còn lại.
@@ -269,7 +278,8 @@ src/main/resources/assistant/
     → giữ template `multi_month` (`CostMonitoringManagerAnswers.multiMonthGuide`: các tháng **đã kết thúc**, không dự báo),
     xét sau item và trước `CostMonitoringRangeAnswers`. Vì vậy "Chi phí PRESS T&SL 3 tháng gần nhất?" = 08–10, còn
     "Trong 3 tháng PRESS T&SL thế nào?" = `range_summary` 09–11 (cần xác nhận với nghiệp vụ có thống nhất hai cách hiểu không).
-  - Test case thủ công: [ai-test-cases-extra.json](ai-test-cases-extra.json) nhóm 42 (khoảng nhiều tháng) và 43 (sửa sau eval);
+  - Test case thủ công: bản đang dùng nằm ở repo web (`src/data/aiTestSuites/cost-monitoring/`, tab Bộ test); 2 file trong thư mục này là bản cũ (11/2026).
+    [ai-test-cases-extra.json](ai-test-cases-extra.json) nhóm 42 (khoảng nhiều tháng) và 43 (sửa sau eval);
     [ai-test-cases-item-detail.json](ai-test-cases-item-detail.json) có bản sao các case vật tư (cùng id).
 
 ## 5. Cost Monitoring
@@ -299,6 +309,8 @@ bỏ trống `div` / `cost` thì lấy theo ô này (`CostMonitoringToolArgs`). 
 → 3 nơi cùng số. TTL `cost-monitoring.snapshot-cache-ttl-seconds` (mặc định 180; ≤ 0 = tắt), nên số liệu mới trong DB
 có thể trễ tối đa bằng TTL. `refresh=true` trên `/chart` hoặc `/detail` bỏ qua cache, load lại và ghi đè cache
 (trợ lý dùng luôn số mới). Mỗi instance có cache riêng; lỗi không được cache.
+Ratio theo ngày nằm trong snapshot (`CostMonitoringSnapshot.ratios`), đọc ngay sau SP. Không query `F2_Working_Date` riêng để lấy Ratio:
+số sẽ lệch với FC+Inven trong cache. Đọc Ratio lỗi → snapshot vẫn dùng được, Ratio để trống tới khi hết TTL.
 
 **Context thu gọn**: câu hỏi xác định được đúng 1 khung (`CostMonitoringQuestion.frame`: 1 bộ phận + 1 loại chi phí
 trong câu hỏi, phần thiếu lấy từ ô drawer) → context chỉ có dòng của khung đó + Ratio bộ phận đó, thay 5 dòng tổng hợp
@@ -351,11 +363,12 @@ Thứ tự gửi cho LLM giữ như bảng. Mọi tool có tham số tùy chọn
 
 | Tool | Tham số | Trả về (tóm tắt) |
 |---|---|---|
-| `get_daily_series` | `div`, `cost`, `month_end` (tùy chọn) | Chuỗi theo ngày từ ngày 1 đến D (`month_end=true`, chỉ khi hỏi đúng 1 khung: đến cuối tháng, ngày sau D chỉ có Estimate / Fluct): ngày nghỉ, chi trong ngày, Actual cộng dồn, Estimate (MTD), Fluct trong ngày, Fluct theo tiến độ, % đã dùng, % thời gian. Dòng đối chiếu: Σ chi trong ngày = Actual cộng dồn mới nhất, kèm ngày âm; dòng "Estimate cuối tháng (theo PL / FC)" + "Ngày dự kiến vượt Fluct (theo Estimate)". |
-| `get_top_items` | `div`, `cost` (T&SL, RM), `limit` | Top vật tư, top cost center, top máy (K$ 2 chữ số, % của Actual) + dòng "Tổng top N" mỗi danh sách (K$ cộng từ số đã làm tròn, % của Actual) + tổng; chỉ cost center trực tiếp, chưa gồm phân bổ. Chuỗi dữ liệu qua `CmText.clean` (gộp khoảng trắng: "PR   CT   CT2" → "PR CT CT2"). |
-| `compare_previous_month` | `div`, `cost` | Tháng trước: FC, Fluct, Act cuối tháng, Act cùng kỳ (ngày D), kèm số tháng này. |
+| `get_daily_series` | `div`, `cost`, `month_end` (tùy chọn) | Chuỗi theo ngày từ ngày 1 đến D (`month_end=true`, chỉ khi hỏi đúng 1 khung: đến cuối tháng, ngày sau D chỉ có Estimate / Fluct): ngày nghỉ, chi trong ngày, Actual cộng dồn, Estimate (MTD), Fluct trong ngày, Fluct theo tiến độ, % đã dùng, % thời gian. Dòng đối chiếu: Σ chi trong ngày = Actual cộng dồn mới nhất, kèm ngày âm; dòng "Estimate cuối tháng (theo PL / FC)" + "Ngày dự kiến vượt Fluct (theo Estimate)". Chi trong ngày tính trên số gốc, 2 chữ số (`CostMonitoringLookupAnswers.dailies`, cùng nguồn với `explain_variance`); dòng xếp sẵn "3 ngày chi lớn nhất" / "Ngày chi thấp nhất". |
+| `get_top_items` | `div`, `cost` (T&SL, RM), `limit` | Top vật tư, top cost center, top máy (K$ 2 chữ số, % của Actual) + dòng "Tổng top N" mỗi danh sách (K$ cộng từ số đã làm tròn, % của Actual) + tổng; chỉ cost center trực tiếp, chưa gồm phân bổ. Chuỗi dữ liệu qua `CmText.clean` (gộp khoảng trắng: "PR   CT   CT2" → "PR CT CT2"). Mỗi vật tư kèm cost center dùng món đó nhiều nhất; "[Vật tư lớn nhất của cost center …]" = top 3 vật tư của cost center đứng đầu (`findItemCenters`; lỗi truy vấn → bỏ 2 phần này). |
+| `compare_previous_month` | `div`, `cost` | Tháng trước: FC, Fluct, Act cuối tháng, Act cùng kỳ (ngày D), kèm số tháng này. "[Mức vượt FC+Inven]": mức vượt K$ / % và nguyên nhân của tháng trước (Actual) và tháng này (dự báo), kèm "Kết luận mức vượt" tính sẵn. |
 | `explain_variance` | `div` (thêm `ALL`), `cost` | Giải thích chênh lệch, tính sẵn: chế độ IN_PROGRESS / OVER / CLOSED_WITHIN, tiến độ, dự báo, rủi ro, dự báo theo tốc độ chi hiện tại (projectedEom / projectedOver so với Fluct, FC, "Dự báo bằng % Fluct" = projectedEom / Fluct từ số làm tròn 1 chữ số), `ALL`: dòng xếp hạng bộ phận theo % đó, kịch bản, top ngày / vật tư, so cùng kỳ (RM, T&SL). |
 | `get_ratio_trend` | `div` | Ratio theo ngày (bộ phận + KVH), Fluct theo ngày, tóm tắt đầu / cuối, ngày đổi chiều, ngày tăng / giảm mạnh nhất. |
+| `get_item_insight` | `div`, `cost` (T&SL, RM), `mode`, `code` | Chi tiết vật tư từ dòng xuất kho, so với 3 tháng trước. `mode`: `most_issued`, `item` (cần `code`), `price_changes`, `anomalies` (khoản xuất lớn đã trừ hàng trả kho), `recurring` (top 10 theo K$ tháng này: lặp lại hằng tháng / không đều / mới phát sinh / mã biến thể, kèm K$ từng tháng trước). |
 
 Pre-fetch: `RatioTrendPrefetchRule` chạy `get_ratio_trend` khi câu hỏi về xu hướng Fluct ("fluct" + vì sao / tăng / giảm…);
 `div` rút từ câu hỏi, không nhắc bộ phận → chạy cả PRESS, MOLD, GUIDE.
@@ -384,8 +397,8 @@ gộp khoảng trắng: "bô phận" = "bộ phận" = "bo phan"), từ khóa vi
 - `forecast_*`: div / cost từ câu hỏi, thiếu thì theo ô drawer; vẫn thiếu div (hoặc ≥ 2 bộ phận) → `ALL` chế độ tóm tắt;
   thiếu cost → T&SL và RM (mỗi cost 1 lần gọi).
 - `ranking`, `overview`: `div=ALL` chế độ tóm tắt (tham số ẩn `summary=true`, không khai báo trong schema gửi model: mỗi khung
-  1 dòng FC / Fluct / Actual / cuối tháng / % Fluct / chênh Fluct, FC + dòng xếp hạng gọn; ≤ 1200 ký tự mỗi loại chi phí,
-  tổng ≈ 1.5k token), cost từ câu hỏi, thiếu → T&SL và RM.
+  1 dòng FC / Fluct / Actual / cuối tháng / % Fluct / chênh Fluct, FC, nguyên nhân vượt + dòng xếp hạng gọn; ≤ 1500 ký tự mỗi loại chi phí,
+  tổng ≈ 1.9k token), cost từ câu hỏi, thiếu → T&SL và RM.
 - `compare`: khung = bộ phận (câu hỏi → ô drawer → cả 3) × loại chi phí (câu hỏi → ô drawer → T&SL, RM); ≤ 2 khung → mỗi
   khung 1 lần gọi bản đầy đủ; nhiều hơn → `div=ALL` tóm tắt.
 - `why`, `frame`: 1 lần gọi cho khung đó (phần thiếu lấy từ ô drawer).
@@ -400,6 +413,34 @@ gộp khoảng trắng: "bô phận" = "bộ phận" = "bo phan"), từ khóa vi
 Trạng thái chính (`CostChartForecasts.status`): `OVER` (Act > Fluct) → `WILL_EXCEED` (estimate > Fluct) → `WITHIN` / `NO_DATA`.
 `projectionsDisagree()`: 2 cách trái chiều so với Fluct → context / KẾT LUẬN thêm ghi chú "theo tốc độ chi hiện tại thì …".
 Mọi phần chênh / % từ số làm tròn 1 chữ số; "Vượt Fluct %" = % Fluct (1 chữ số) − 100.
+
+**Đếm khung dự báo vượt** (một quy tắc cho mọi câu trả lời, lời chào, context gửi LLM): `CostMonitoringAssessment.overOrWillExceed()` =
+đã vượt thực tế HOẶC dự báo chính vượt. Khung đã vượt là **một phần** của số này, không cộng thêm; mẫu số = khung có dự báo.
+Câu chữ dùng `CmText.forecastOverCount` / `CmText.alreadyPart`: "8/9 khung dự báo vượt FC+Inven, trong đó 1 khung đã vượt thực tế
+(PRESS OT)". Nhóm liệt kê "…, chưa vượt thực tế (7 khung)" + "Đã vượt … (1 khung)" = 8. Câu "cứ chi như vậy" đếm tương tự theo tốc độ
+chi hiện tại. Không tự đếm bằng `mainStatus()` ở chỗ mới.
+
+**Cảnh báo thiếu số hôm qua** (`CostMonitoringDataGap`, tính từ snapshot, không truy vấn thêm): buổi sáng dòng xuất kho hôm qua có thể chưa
+về đủ, SP coi phần thiếu là chi 0 nên Actual và Estimate thấp đi. Báo khi đang xem tháng hiện tại, hôm qua là ngày làm việc (`WD_Office`)
+và tổng 3 bộ phận của T&SL hoặc RM trong ngày đó = 0.0 K$, hoặc dưới 30% trung bình các ngày làm việc trước có chi (cần ≥ 3 ngày). Ngưỡng 30%
+chọn theo số ngày 22/12 (RM khoảng 20% trung bình), chưa đối chiếu nhiều tháng (cần xác nhận). OT, và RM chưa có dòng nào của hôm qua: không báo,
+vì SP đã dừng ở ngày cuối có số. Nơi hiện: cuối câu trả lời template có Actual / dự báo (`CostMonitoringAnswerGuide.withDataGap`, "**Lưu ý:** …",
+audit `intentMatch` có `dataGap=<ngày>`), dòng "Cảnh báo dữ liệu=" trong context gửi LLM, và câu "dữ liệu cập nhật đến đâu". Câu chỉ hỏi loại
+chi phí không thiếu số thì không báo. Chỉ là cảnh báo: số trên biểu đồ và trong câu trả lời không đổi.
+
+**Câu mở trùng từ khóa template** (`CostMonitoringAnswerGuide.openKind`, xét trước mọi template): giả định ngừng dùng vật tư rồi hỏi còn vượt
+không; khung đã vượt thì xử lý thế nào; các khung có chung nguyên nhân không; "vì sao X không chi đồng nào"; "vượt là do A đúng không"
+(trừ sản lượng / doanh số: có template); "có hợp lý không"; "số chưa đủ thì kết luận còn đáng tin không" → luôn qua LLM.
+
+**Câu nối tiếp** (`CostMonitoringFollowUp`, xét trước `openKind`, chỉ khi `history` có câu người dùng): câu không nêu đủ khung và có từ chỉ lượt trước
+("phần đó", "việc thứ hai", "như vậy", "tóm lại", "còn GUIDE thì sao", "vì sao vậy") → intent `open_follow_up`, qua LLM kèm khối "[Câu hỏi nối tiếp
+lượt trước; khung đang nói tới: …]". Khung ghép từ các câu trước (cũ → mới), bắt đầu từ ô drawer. Câu tự đủ nghĩa vẫn dùng template.
+Không áp dụng cho câu nhắc tháng khác hoặc khoảng nhiều tháng. Câu yêu cầu "1 câu" có thêm chỉ thị: đúng 1 câu, tối đa 2 con số.
+
+**Nguyên nhân phần vượt** (`CmText.overCause`): phần vượt FC+Inven = target bị hạ (FC − FC+Inven) + phần vượt FC, theo Actual khi đã vượt / tháng đã
+kết thúc, theo dự báo chính khi chưa vượt. Có ở dòng từng khung trong context, bản tóm tắt và "Kết luận chính" của `explain_variance`, khối
+"[KẾT LUẬN – nguyên nhân …]". "Chi vượt tiến độ" đo theo FC+Inven đã bị hạ nên không coi là nguyên nhân; kèm thêm "Chi so với tiến độ FC".
+Phần target bị hạ chỉ nói "theo Ratio", không suy ra sản lượng / doanh số / tồn kho. Mức tăng vật tư so với cùng kỳ không quy ra % của phần vượt (khác mốc so sánh).
 
 `CostMonitoringAnswerGuide` (`AnswerGuide`, loại câu hỏi theo `ExplainVariancePrefetchRule.plan`; khối "[KẾT LUẬN …]" chỉ
 ghi nhóm CÓ khung, mọi nhóm rỗng → 1 dòng khẳng định):
@@ -416,8 +457,8 @@ ghi nhóm CÓ khung, mọi nhóm rỗng → 1 dòng khẳng định):
   + khung đã vượt (tháng đã kết thúc: Actual / Fluct). Câu hỏi nêu vật tư / máy / cost center / Category: vẫn cho gọi tool.
 - Dự báo 1 khung (`forecast_one`, `forecast_one_current_rate`): 1 dòng mỗi khung được hỏi theo cách tương ứng; cấm gọi thêm tool;
   chỉ thị kèm cụm bắt buộc chép nguyên văn cho CẢ Fluct và FC (vd «MOLD T&SL: vượt Fluct +23.5 K$ (+30.1%); vượt FC +18.3 K$»).
-- Tổng quan / dự báo chung: chỉ thị kèm câu mở đầu cố định do code đếm (vd "Có 4 khung dự báo vượt Fluct (theo nhịp Fluct,
-  chưa có PL):"); nhãn cơ sở theo `estimateBase` thực tế (PL / nhịp Fluct / trộn).
+- Tổng quan / dự báo chung: chỉ thị kèm câu mở đầu cố định do code đếm (vd "Có 4/9 khung dự báo vượt FC+Inven
+  (theo nhịp FC+Inven):"); nhãn cơ sở theo `estimateBase` thực tế (PL / nhịp Fluct / trộn).
 - "Vì sao / tại sao / nguyên nhân" về 1 khung (`why`, từ nhánh phân tích 1 khung / drawer): khối "[KẾT LUẬN – nguyên nhân …]"
   gồm chế độ, Chi vượt tiến độ (hoặc Phần vượt Fluct = Target bị hạ + Chi vượt FC), Fluct so với FC đúng chiều (Ratio dương
   = target được nâng, giảm khả năng vượt, không phải nguyên nhân); vẫn cho gọi tool.
@@ -437,8 +478,8 @@ ghi nhóm CÓ khung, mọi nhóm rỗng → 1 dòng khẳng định):
 **Câu trả lời template** (`CostMonitoringAnswerTemplate`, `AnswerGuide.directAnswer`, không gọi LLM) cho `overview`,
 `ranking`, `forecast_all`, `forecast_one` (+ `_current_rate`). Cùng danh sách khung / số / thứ tự với khối KẾT LUẬN
 (`CostMonitoringAnswerGuide.frames`):
-- Tổng quan / dự báo chung: câu mở đầu đếm số khung (`openingSentence`, vd "Có 4 khung dự báo vượt Fluct (theo PL), 1 khung
-  đã vượt Fluct thực tế:"), mỗi nhóm có khung: tiêu đề **đậm** ngắn, không viết hoa ("Dự báo vượt Fluct", "Dự báo vượt FC
+- Tổng quan / dự báo chung: câu mở đầu đếm số khung (`openingSentence`, vd "Có 8/9 khung dự báo vượt FC+Inven (theo PL),
+  trong đó 1 khung đã vượt thực tế (PRESS OT):"), mỗi nhóm có khung: tiêu đề **đậm** ngắn, không viết hoa ("Dự báo vượt Fluct, chưa vượt thực tế", "Dự báo vượt FC
   nhưng trong Fluct", "Theo tốc độ hiện tại thì vượt (tham khảo)", "Đã vượt Fluct (thực tế)") + mỗi khung 1 dòng như
   KẾT LUẬN; nhóm rỗng bỏ; không có khung nào → 1 câu khẳng định ("Không khung nào dự báo cuối tháng vượt Fluct hay FC.").
   Khối KẾT LUẬN (gửi LLM) vẫn giữ tiêu đề cũ có chữ in hoa để nhấn mạnh.
@@ -489,7 +530,7 @@ hợp chỉ theo bộ phận / loại chi phí nêu trong câu (không bám draw
 | `export_unsupported` | xuất Excel / PDF / file, export, gửi email | Chưa hỗ trợ; gợi ý "Báo cáo nhanh cho giám đốc" |
 | `no_owner` | ai chịu trách nhiệm / phụ trách | Không có dữ liệu người; nêu bộ phận + cost center của khung |
 | `no_production_data` | sản lượng / doanh số + do / vì / ảnh hưởng | Không có dữ liệu sản lượng; kiểm tra tiền đề (thực tế / dự báo) + chiều Fluct so với FC |
-| `multi_month` | "N tháng gần đây / last N months" (2–6) | Kết quả từng tháng đã kết thúc (Actual so với Fluct / FC) |
+| `multi_month` | "N tháng gần đây / last N months" (2–6) | Kết quả từng tháng đã kết thúc (Actual so với Fluct / FC), gồm OT; tháng chưa nạp OT ghi "OT chưa có dữ liệu" |
 | `factory_prev_month` | tháng trước / cùng kỳ + "toàn nhà máy / tổng / 3 bộ phận / tất cả" + so với / tăng / giảm | Tổng Actual cùng kỳ theo bộ phận và cộng chung, chênh K$ / %, bộ phận tăng nhiều nhất |
 | `what_if` | "nếu / giả sử" + x% + giảm / tăng | Actual + (Estimate − Actual) × (1 ∓ x) so với Fluct, mức giảm tối thiểu để không vượt; ghi rõ là giả định |
 | `no_forecast_history` | dự báo + hôm qua / thay đổi | Không lưu lịch sử dự báo; nêu dự báo hiện tại + chi ngày gần nhất |
@@ -545,7 +586,7 @@ Mỗi `charts[i]` có thêm `forecast` (`CostChartForecastDto`, do `CostChartFor
 
 | Field | Ý nghĩa |
 |---|---|
-| `status` | `OVER` (Actual > Fluct) / `WILL_EXCEED` (chưa vượt, dự báo chính > Fluct) / `WITHIN` / `NO_DATA`; tháng đã kết thúc: `OVER` / `WITHIN`. Banner "N khung dự báo vượt" = số `WILL_EXCEED` (giống greeting `/suggestions`) |
+| `status` | `OVER` (Actual > Fluct) / `WILL_EXCEED` (chưa vượt, dự báo chính > Fluct) / `WITHIN` / `NO_DATA`; tháng đã kết thúc: `OVER` / `WITHIN`. Số "N khung dự báo vượt" trong trợ lý và greeting `/suggestions` = `OVER` + `WILL_EXCEED`; banner FE nên đếm giống vậy (cần xác nhận ở repo FE) |
 | `actualPctOfFluct` | Actual / Fluct × 100 (badge, chưa làm tròn) |
 | `estimateBase`, `estimateEom`, `estimateOver`, `estimateOverFc`, `estimatePctOfFluct`, `estimateOverPct` | Dự báo CHÍNH (PL Estimate; không PL thì theo nhịp Fluct), K$ / % |
 | `projectedEom`, `projectedOver`, `projectedOverFc`, `projectedPctOfFluct`, `projectedOverPct` | Dự báo PHỤ theo tốc độ chi hiện tại (hiển thị phải ghi rõ) |
@@ -681,17 +722,40 @@ Validate + đếm dòng trước khi stream (lỗi → 400 JSON); quá 50 000 d�
   "answer": "...",
   "sources": [ { "tool": "explain_variance", "div": "PRESS", "cost": "RM", "month": "2026-11" } ],
   "answeredMonth": "2026-10",
-  "suggestions": [ { "text": "Vì sao PRESS T&SL dự báo vượt?", "kind": "dynamic" } ]
+  "suggestions": [ { "text": "Vì sao PRESS T&SL dự báo vượt?", "kind": "dynamic" } ],
+  "answeredBy": { "engine": "claude", "model": "claude-opus-5-5", "fallback": false }
 }
 ```
 
 - Giới hạn: câu hỏi ≤ 2000 ký tự; `history` giữ 6 lượt cuối, mỗi lượt ≤ 4000 ký tự; ≤ 20 params, mỗi giá trị ≤ 100 ký tự;
   `screenKey` dạng `^[a-z0-9-]{1,50}$`; `lang` = `vi` | `en` | `ja`. Câu hỏi rõ ràng bằng tiếng Anh / Nhật được trả lời bằng ngôn ngữ đó dù `lang` khác (`PromptGuard.effectiveLang`).
+- `engine` (request, tùy chọn): trống / `auto` = như người dùng (Claude nếu được phép, không thì LLM nội bộ); `local` = chỉ LLM nội bộ;
+  giá trị khác → 400. Không có giá trị ép dùng Claude: vẫn theo điều kiện của `ClaudeProvider`. FE tab Admin → Trợ lý AI → Bộ test dùng để so 2 LLM.
+- `answeredBy`: nguồn câu trả lời. `engine` = `template` (code trả lời, không gọi LLM) | `claude` | `local`; `model` (không có với template);
+  `fallback` = true khi Claude lỗi giữa chừng và LLM nội bộ trả lời lại.
 - `sources`: tool đã gọi thành công, không trùng (khác `month` = phần tử khác), theo thứ tự gọi (pre-fetch trước).
 - `answeredMonth`: chỉ có khi câu trả lời dùng dữ liệu tháng khác tháng đang xem.
 - `suggestions`: câu hỏi gợi ý tiếp theo (cùng shape `/suggestions`); hiện chỉ có ở câu trả lời template
   (`answerSource = "template"`), rỗng → bỏ khỏi JSON; câu trả lời template có `sources: []`.
   FE hiển thị field này: cần xác nhận phía FE.
+
+### `POST /api/assistant/translate`
+
+Nút "Dịch" dưới câu trả lời trong khung chat. Code: `core/chat/AnswerTranslator`.
+
+```json
+{ "screenKey": "cost-monitoring", "text": "**PRESS RM** dự kiến vượt…", "lang": "ja" }
+```
+
+```json
+{ "text": "**PRESS RM** は超過する見込みです…", "lang": "ja" }
+```
+
+- `text` ≤ 8000 ký tự; `lang` = `vi` | `en` | `ja` (bắt buộc); sai → 400.
+- Chọn LLM như `/chat`: Claude nếu `ClaudeProvider` cho phép, lỗi → LLM nội bộ. Tính vào cả 2 hạn mức rate limit.
+- Bản dịch bị cắt do hết `max_tokens` → 503 `LLM_TRUNCATED` (không trả bản thiếu).
+- Không ghi audit JSONL; gọi Claude vẫn ghi `claude.audit_log`, thống kê chi phí với intent `translate`.
+- `/chat` vẫn từ chối câu hỏi nhờ dịch (`PromptGuard`).
 
 ### `GET /api/assistant/suggestions`
 
@@ -714,9 +778,9 @@ Không gọi LLM, không rate limit. Tham số màn hình lấy đúng theo `Scr
 
 Cấu hình hiển thị cho FE (tên mascot = `assistant.name`). Không gọi LLM, không rate limit.
 
-### `POST /api/assistant/eval?screenKey=<key>`
+### `POST /api/assistant/eval?screenKey=<key>[&group=<nhóm>]`
 
-Chỉ có ở profile `dev` (profile khác → 404). Xem [mục 10](#10-kiểm-tra-chất-lượng).
+Chỉ có ở profile `dev` (profile khác → 404). `group`: không truyền = câu không ghi nhóm (hồi quy); `open` = câu hỏi mở; `all` = tất cả. Xem [mục 10](#10-kiểm-tra-chất-lượng).
 
 ### `GET /api/admin/assistant-logs` (admin xem audit log)
 
@@ -771,6 +835,8 @@ Body: `{ "status", "code", "message" }`.
    Giữ nguyên: `1,234,567` (nhiều nhóm nghìn); `1,234` / `175,234` (1–3 chữ số + đúng 3 chữ số, không bắt đầu bằng 0 → coi là
    phân cách nghìn); `5, 6` (có khoảng trắng sau dấu phẩy).
 3. **Ngoại lệ "ngày 5,6"**: ngay sau "ngày" / "ngay" / "day" / "days" (bỏ qua khoảng trắng) thì `5,6` là danh sách ngày, giữ nguyên dấu phẩy.
+4. **Chữ đậm tiếng Nhật** (`separateJapaneseBold`, chỉ khi câu trả lời có kana): `**79.4 K$**で` → `**79.4 K$** で`. Tiếng Nhật viết liền nên
+   Markdown không nhận `**` đứng cạnh dấu câu / ký hiệu, làm lộ `**` và đậm lệch đoạn.
 
 ## 8. Hướng dẫn thêm màn hình mới
 
@@ -836,7 +902,13 @@ dùng `{{assistantName}}` (đổi tên bằng `assistant.name`). Quy tắc chung
 
 ### Eval
 
-- `resources/assistant/screens/{screenKey}/eval.json`: `[{ question, month, params?, mustContain, mustNotContain, llmCallCount?, answerSource?, answerIntent? }]`.
+- `resources/assistant/screens/{screenKey}/eval.json`: `[{ question, month, params?, mustContain, mustNotContain, llmCallCount?, answerSource?, answerIntent?, group?, checklist? }]`.
+  `month`: `"current"` = tháng lúc chạy eval (câu về "tháng này", dự báo, hôm nay, ngân sách còn lại…); `yyyy-MM` = tháng cố định
+  (câu có ngày / số cụ thể, hoặc câu kiểm tra tháng đã kết thúc).
+  Biến trong `question` / `mustContain` / `mustNotContain`, tính theo tháng của case (vd 2026-12): `{{month}}` = 2026-12,
+  `{{prevMonth}}` = 2026-11, `{{mm}}` = 12, `{{lastDay}}` = 31. Tháng sai dạng hoặc biến không có → case đó báo lỗi (`EvalMonthResolver`).
+  Case `current` không viết số K$ hay ngày cụ thể. Nên chạy khoảng từ ngày 8 đến trước ngày làm việc cuối tháng: đầu tháng chưa đủ Actual
+  (chưa có Chủ nhật nào), ngày cuối tháng không còn "ngày chưa tới" / ngân sách còn lại. Câu "hôm qua" có thể trượt nếu hôm qua là ngày nghỉ.
   `answerSource` (`llm` / `template`), `answerIntent` (vd `ranking`, `compare`): tùy chọn, khác thực tế → fail.
   `params` (tùy chọn): tham số màn hình gửi kèm như FE, vd ô drawer `{ "factory": "PRESS", "category": "T&SL" }`.
   `llmCallCount` (tùy chọn): số lần gọi LLM kỳ vọng, vd `0` = câu trả lời template; khác → fail
@@ -844,6 +916,11 @@ dùng `{{assistantName}}` (đổi tên bằng `assistant.name`). Quy tắc chung
   thì các case `llmCallCount: 0` sẽ fail (đúng kỳ vọng).
 - `POST /api/assistant/eval?screenKey=<key>` (chỉ profile `dev`) gọi LLM thật, trả bảng pass/fail kèm câu trả lời.
   Kết quả phụ thuộc LLM nên có thể dao động giữa các lần chạy.
+- **Câu hỏi mở** (`"group": "open"`): câu cần phân tích, không có template, để đo chất lượng trả lời của Claude. Không chạy trong lượt
+  mặc định (tốn lượt gọi, tính vào ngân sách Claude trong ngày); chạy riêng bằng `&group=open`. `pass` chỉ kiểm phần chắc chắn: có qua LLM,
+  đúng khung, không lộ mã nội bộ. Chất lượng do người đọc chấm theo `checklist` (chép sang kết quả, không tính vào `pass`).
+  Kết quả có thêm `model`, `effort` (biết câu do Claude hay LM Studio trả lời) và `toolCalls` (tool model tự gọi; `tools` gồm cả pre-fetch).
+  Khi thêm câu: đặt `"answerSource": "llm"`; câu bị template trả lời thay sẽ trượt với `answerSource: expected=llm actual=template`.
 
 ### Log cần xem
 
@@ -861,7 +938,7 @@ Kết quả tool chỉ log DEBUG ở profile `dev`.
 | `LLM call: rid=… finish_reason=… promptTokens=… completionTokens=… toolCalls=… durationMs=…` | Từng lần gọi LLM (thứ tự dòng = thứ tự lần gọi): `length` = hết token; `promptTokens` gần Context Length = context bị cắt |
 | `Assistant tool: rid=… name=… round=… outcome=… durationMs=…` | Tool nào được gọi, ở vòng nào (`round=0` = pre-fetch), thành công hay lỗi |
 | `Assistant chat: rid=… screenKey=… ok=… llmCalls=… extraMonths=… promptTokens=… durationMs=…` | Tổng kết một câu hỏi |
-| `cost-monitoring detail: rid=… step=snapshot\|loadRatios\|countRows\|findTotal\|findLines\|total durationMs=…` | `/detail`: snapshot (SP `sp_CostMonitoringChart`), Ratio, các truy vấn transactions, tổng service. `countRows` / `findTotal` / `findLines` cũng log ở `/detail/transactions` (`rid=-`) |
+| `cost-monitoring detail: rid=… step=snapshot\|countRows\|findTotal\|findLines\|total durationMs=…` | `/detail`: snapshot (SP `sp_CostMonitoringChart` + Ratio), các truy vấn transactions, tổng service. `countRows` / `findTotal` / `findLines` cũng log ở `/detail/transactions` (`rid=-`) |
 | `Claude failed, fallback to local LLM` | Claude không trả lời được, câu hỏi đã chạy lại bằng LM Studio; dòng WARN / ERROR ngay trước cho biết lý do |
 | `Claude audit: START failed` / `END failed` | Không ghi được `claude.audit_log` (`code` = mã lỗi SQL: 50003 LogId sai / đã END, 50004 workspace sai) |
 | `Claude: daily budget reached` | Hết ngân sách ngày, dùng LM Studio đến hết ngày |
@@ -925,8 +1002,9 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
   máy / cost center, nên câu hỏi vật tư, "vì sao" theo khoảng nhiều tháng, so cùng kỳ theo vật tư chỉ tính T&SL, RM.
 - **Chưa có doanh số / tồn kho chi tiết**: chỉ có Ratio; không giải thích được Ratio đổi do doanh số hay tồn kho.
 - **Chưa bắt buộc đăng nhập**: `auth.enforce=false` nên `/api/assistant/*` vẫn gọi được khi không có token; rate limit theo IP (trong bộ nhớ, mỗi instance tính riêng).
-- **Claude API**: đã build và chạy thử trên máy dev (2026-12-16, hỏi tay vài câu); chưa chạy eval, chưa deploy server. Suất đồng thời
-  (`assistant.llm.max-concurrent`) dùng chung cho cả Claude và LM Studio.
+- **Claude API**: đã build và chạy thử trên máy dev (2026-12-16, hỏi tay vài câu); chưa deploy server. Các
+  thay đổi 2026-12-22 (cache 1 giờ, giới hạn kết quả tool, suất riêng) đã chạy eval: 28 lần gọi Claude đều thành công, chi phí ước tính 1.47 USD; chưa
+  kiểm chứng cache sống quá 5 phút. 36/116 câu trượt trong lượt này vì `eval.json` viết cứng tháng 2026-11; đã đổi sang `month: "current"`, chạy lại 2026-12-22 17:08: 122/122 (116 template, 6 câu qua Claude).
 - **Model 20B yếu suy luận nhiều bước**: vì vậy kết luận được tính sẵn bằng code; câu hỏi cần kết hợp nhiều tool / nhiều tháng dễ sai hơn.
 - `get_top_items` / câu trả lời tra cứu chỉ tính cost center trực tiếp, chưa gồm chi phí chung phân bổ.
 - `compare` vẫn qua LLM dù khối KẾT LUẬN đã tính sẵn đủ: audit 2026-11-10 model không chép "Khung tốt hơn = tương đương"
@@ -1048,3 +1126,18 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 | 2026-12-17 | Cost Monitoring: mọi số **mỗi ngày** đổi từ ngày lịch sang **ngày làm việc** (`WD_Office`), theo yêu cầu người dùng, cả trợ lý và API màn hình: tốc độ chi (`currentRate`), dự báo theo tốc độ hiện tại (`projected*`), ngân sách còn lại / ngày, nhịp target / ngày. Vd PRESS T&SL đến 16/12: 103.1 / 14 = 7.36 K$/ngày (trước 6.44), cuối tháng 198.8 (trước 199.7), tối đa 58.7 / 13 = 4.52 (trước 3.91), target 5.99 (trước 5.22). Dự báo chính theo PL và trạng thái vượt / không vượt không đổi |
 | 2026-12-17 | Cost Monitoring – đối chiếu với Excel "KVH Cost Monitoring.xlsb" (đến 16/12): Actual T&SL lệch do Excel đổi tỷ lệ phân bổ chi phí chung. `fn_CostActualDaily` (`sql/02_fn_cost_actual_daily.sql`) dùng tỷ lệ theo ngày hiệu lực: tỷ lệ mới từ 01/12/2026 (cần xác nhận), các tháng trước giữ nguyên. PRESS / MOLD / GUIDE T&SL 103.1 / 46.1 / 40.1 → 101.3 / 47.3 / 40.6 (tính từ file Excel; **cần chạy lại file SQL**). Không đổi Java. |
 | 2026-12-17 | Cost Monitoring – `knowledge.md`: sửa câu "Ratio do hệ thống tự cập nhật mỗi ngày" (Ratio do macro của file Excel ghi vào `F2_Working_Date`). Quyết định của người dùng: **không đưa doanh số / tồn kho chi tiết vào trợ lý** (chỉ dùng Ratio). |
+| 2026-12-22 | Claude API – sửa theo audit 24 câu (16–17/12): (1) cache prompt giữ 1 giờ (`assistant.claude.cache-ttl`): phần cố định ~30k token, với 5 phút phải ghi lại 9/24 câu, với 1 giờ 3/24; chi phí phần cố định ước tính giảm ~40% (mẫu nhỏ, cần theo dõi thêm); `CostUsd` tính riêng giá ghi 1 giờ. (2) Giới hạn riêng cho Claude: `tool-result-max-chars` 8000 (trước dùng 3000 ký tự của LM Studio), `chars-per-token` 1.5, `prompt-token-warn` 60000 (trước 40000, gần bằng prompt gốc nên kết quả tool có thể bị cắt còn 800 ký tự). Về LM Studio thì dựng lại prompt với pre-fetch cắt như cũ. (3) Claude có suất đồng thời riêng, chỉ lấy suất LM Studio khi chạy lại bằng LM Studio. (4) Kết quả tool lỗi gửi kèm `is_error`. Eval 80/116: 36 câu trượt đều thuộc case viết khi tháng 2026-11 đang diễn ra |
+| 2026-12-22 | Eval theo tháng hiện tại: `month: "current"` và biến `{{month}}` / `{{prevMonth}}` / `{{mm}}` / `{{lastDay}}` (`EvalMonthResolver`). Cost Monitoring: 54 case chuyển sang `current` (36 case trượt vì tháng 11 đã kết thúc + 18 case hỏi "tháng này"), thêm 6 case tháng đã kết thúc (2026-11) → 122 case. Sửa kỳ vọng đã cũ so với template ("Dữ liệu mới nhất", "thời gian", "mốc FC+Inven" của `when_exceed_pl`), bỏ kỳ vọng phụ thuộc số liệu tháng 11; câu `why_premise` đổi GUIDE RM → PRESS T&SL. Eval 122/122 (116 template / 6 Claude, 215 s) |
+| 2026-12-22 | Cost Monitoring – thống nhất cách đếm khung dự báo vượt: luôn gồm cả khung đã vượt thực tế ("8/9 khung dự báo vượt FC+Inven, trong đó 1 khung đã vượt thực tế (PRESS OT)"), trước đây có câu ghi "7 khung dự báo vượt, 1 khung đã vượt", có câu ghi 8/9. Áp dụng cho tổng quan / dự báo chung, bất thường hôm nay, khi nào vượt, báo cáo / điểm cần chú ý, so với tháng trước, lời chào, context gửi LLM (dòng "Tổng số khung dự báo vượt FC+Inven"). Câu "cứ chi như vậy" không liệt kê khung đã vượt 2 lần. Không đổi `status` của API. Eval 17:26: 122/122 (116 template / 6 Claude, 173 s). Sau eval: `multi_month` tính cả OT (trước ghi tháng 9 "3/6 khung", câu hỏi riêng tháng 9 ghi 6 khung), thêm kỳ vọng "6/9", "9/9" (eval 17:42 đạt) |
+| 2026-12-22 | Cost Monitoring: (1) "Hôm qua có gì bất thường?" mở đầu bằng "Hôm qua (dd/MM) …", chưa có số hôm qua thì nói rõ (trước ghi "Hôm nay"). (2) Câu vật tư nhiều bộ phận chậm 6–39 s: mỗi loại chi phí 1 truy vấn thay cho 3 (PRESS / MOLD / GUIDE đọc lại cùng khoảng dữ liệu), dòng xuất lớn chạy song song và có cache; ghi log truy vấn ≥ 2 s. Eval 17:42: 122/122, 72 s (trước 173 s), nội dung các câu vật tư không đổi. Lần nhanh nhất của code cũ → nay: tổng quan + vật tư bất thường 12.0 → 4.8 s, "Từ đầu năm vật tư nào bất thường" 10.0 → 4.9 s, "3 tháng trước vật tư nào xuất nhiều nhất" 5.8 → 6.0 s (lúc DB chậm code cũ mất 21–40 s; chưa đo code mới lúc DB chậm) |
+| 2026-12-22 | Eval thêm nhóm câu hỏi mở: `EvalCase.group` / `checklist`, tham số `group` của `/api/assistant/eval` (mặc định vẫn chỉ chạy 122 câu hồi quy), `EvalResult` thêm `group`, `model`, `effort`, `toolCalls`, `checklist`. Cost Monitoring: 20 câu mở (nguyên nhân so cùng kỳ, phân tích khung, đề xuất / ưu tiên, câu có tiền đề sai hoặc không có dữ liệu, 1 câu tiếng Anh). Eval 17:55: 19/20 đạt, 173 s, 27 lần gọi Claude; chấm tay theo checklist: 10 tốt, 6 dùng được, 4 chưa đạt |
+| 2026-12-22 | Cost Monitoring – sửa sau eval câu hỏi mở: (1) Cho phép trợ lý đề xuất / chọn ưu tiên khi được hỏi thẳng (`rules.md` mục "Đề xuất và chọn ưu tiên"), không đẩy lại cho người quản lý; vẫn không khuyên chi thêm, không kết luận "chấp nhận được". (2) Thêm số tính sẵn "Mức cần giảm để không vượt FC+Inven" (K$ và % phần dự kiến còn chi; đã vượt thực tế → không còn kéo về được) vào context và explain_variance. (3) So cùng kỳ: người dùng hỏi có phải do khoản không thuộc loại chi phí đó (vd lương với T&SL) → trả lời "Không". (4) "Có lãng phí không": tự tra vật tư bất thường, nêu dữ liệu còn thiếu. (5) get_daily_series thêm dòng "Hiện trạng": % đã dùng theo FC+Inven mới nhất (trước lệch với màn hình khi Ratio đổi sau ngày có actual cuối, vd MOLD OT 77.5% và 73.8%). (6) Vật tư bất thường: ghi rõ số K$ là phần tăng so với bình thường, không phải tổng tiền. (7) Category trùng tên chỉ số (RM có Category "FC") hiển thị "Category FC". Eval 2026-12-23 07:03: câu mở 19/20 (trượt 1 câu vì không nêu tên khung), hồi quy 120/122 (2 câu "hôm qua" trượt vì ngày 22/12 chưa có dòng xuất kho T&SL) |
+| 2026-12-23 | Cost Monitoring: (1) Cảnh báo khi số hôm qua của T&SL / RM có thể chưa đủ (`CostMonitoringDataGap`, mục 5) – eval sáng 23/12: 22/12 chưa có dòng T&SL, số khung dự báo vượt từ 8/9 còn 6/9 mà không có ghi chú nào. (2) 3 dạng câu mở bị template bắt nhầm nay qua LLM (`openKind`); thêm 3 câu vào eval nhóm `open` (23 câu). (3) `rules.md`: câu về 1 khung luôn nêu tên khung ở câu đầu; cách trả lời "nếu ngừng vật tư X" và "có chung nguyên nhân không". Chưa chạy eval lại |
+| 2026-12-23 | `/api/assistant/chat`: thêm `engine` (request, `auto` / `local`) và `answeredBy` (response: engine, model, fallback) để tab Bộ test của FE lọc câu theo nguồn trả lời và chạy riêng bằng LM Studio. Người dùng thường không gửi `engine` nên hành vi không đổi |
+| 2026-12-23 | Bộ test UI (repo web, không đổi code BE): thêm 36 câu mở (23 câu của eval nhóm `open` + 13 câu mới: nối tiếp, tiền đề sai, thiếu dữ liệu, tiếng Anh, tiếng Nhật); kỳ vọng cũ chuyển sang tên FC+Inven, biến tháng `{{month}}` / `{{m-1}}` và hành vi hiện tại; gộp 25 câu trùng. Câu nối tiếp gửi kèm `history`. Lưu ý: `history` chỉ vào prompt của LLM; template và nhận diện khung chỉ xét câu cuối, nên "Còn GUIDE thì sao?" sau câu về PRESS T&SL có thể trả tình hình GUIDE thay vì tiếp ý cũ (cần xem kết quả chạy) |
+| 2026-12-23 | Cost Monitoring – sửa sau khi chấm 36 câu mở (21 đạt / 8 một phần / 7 trượt; 7 câu trượt gồm 5 câu template và 2 câu LM Studio): (1) thêm 4 loại câu mở luôn qua LLM (`open_no_spend`, `open_claim_cause`, `open_reasonable`, `open_trust`) và câu nối tiếp (`CostMonitoringFollowUp`; hợp đồng mới `ScreenModule.answerGuide(question, previousQuestions, …)`). (2) Ratio nằm trong snapshot, đọc cùng lúc với FC+Inven: trước đó Ratio đọc thẳng DB còn FC+Inven lấy từ cache 3 phút nên câu trả lời có 2 số lệch nhau. (3) Nguyên nhân phần vượt (target bị hạ / vượt FC) tính sẵn cho từng khung (`CmText.overCause`), dùng chung cho context, `explain_variance`, khối KẾT LUẬN. (4) Claude kết thúc bình thường mà không viết gì → hỏi lại 1 lần rồi mới về LM Studio. (5) Bỏ chữ "Fluct" còn sót trong câu trả lời giá trị khung. `rules.md` thêm mục "Câu có tiền đề, câu nối tiếp"; eval nhóm `open` thêm 5 câu (28 câu). Chưa build, chưa chạy lại bộ test |
+| 2026-12-23 | Cost Monitoring – sửa sau khi chấm lại 36 câu mở (31 đạt / 5 một phần / 0 trượt): (1) Ratio âm chỉ nói "target bị hạ theo Ratio", không nói sản lượng / doanh số / tồn kho giảm (người dùng xác nhận): sửa `rules.md`, `knowledge.md`, nhãn trong `CmText`, `ExplainVarianceTool`, thẻ "vì sao". (2) Bỏ "Tỷ lệ giải thích" của `explain_variance` (mức tăng so với tháng trước chia cho phần chi vượt tiến độ – 2 mốc khác nhau). (3) "Chênh so với PL" chỉ xuất khi tháng đã kết thúc hoặc Actual đã vượt PL. (4) `get_item_insight`: nhãn % ghi rõ "chi phí trực tiếp"; thêm `mode=recurring` (khoản một lần / lặp lại hằng tháng). (5) Câu "vì sao A và B chi khác nhau" có hỏi vật tư: khối KẾT LUẬN yêu cầu trả lời mức chi trước, rồi vật tư. (6) `rules.md`: cấm chữ "tính sẵn" trong câu trả lời, số nhóm phải khớp số mục, ngưỡng "phân tán" 50% → 30%, chọn khung phải nói khó hay dễ theo % cần giảm (mốc 20% / 40% tự đặt, cần xác nhận), giải trình đủ 3 phần, hỏi doanh số không đưa số thay thế. (7) Ghi mức ngân sách đang đặt 15 USD/ngày. Eval nhóm `open`: thêm "tính sẵn" vào `mustNotContain`, cập nhật checklist. Chưa build, chưa chạy lại bộ test |
+| 2026-12-23 | Cost Monitoring – sửa sau khi chấm lượt 09:52 (chạy lại 10 câu mở: 8 đạt / 2 một phần): (1) Khung nên tập trung chọn bằng code (`CostMonitoringPriority`, dòng "Khung nên tập trung" trong context): mức vượt K$ lớn nhất trong các khung chưa vượt thực tế và cần giảm ≤ 50% phần dự kiến còn chi (người dùng đồng ý) – trước đó tiếng Việt và tiếng Anh chọn 2 khung khác nhau. (2) Mức khó / dễ kéo về tính sẵn (`CmText.recoverLevel`, mốc 20 / 40 / 60%, cần xác nhận), thêm mức "rất khó, gần như không kịp". (3) Khoản xuất lớn (`findUnusualLines` / `warmUnusualLines`: `explain_variance`, `item_anomaly`, câu theo ngày) đã trừ hàng trả kho, nên không còn lệch với top vật tư. (4) `rules.md`: không để lộ chỗ tự sửa, "còn dư" không kèm dấu trừ, câu "do máy hỏng" nói thiếu dữ liệu ngay câu đầu. Chưa build, chưa chạy lại |
+| 2026-12-23 | Sửa sau khi chấm lượt 10:17 (36 câu mở: 32 đạt / 4 một phần / 0 trượt): (1) `get_daily_series` và `explain_variance` dùng chung `dailies()` trên số gốc, thêm dòng ngày chi lớn nhất / thấp nhất xếp sẵn (trước lệch tới 0.1 K$ ở khung nhỏ). (2) `compare_previous_month` thêm mức vượt FC+Inven 2 tháng và kết luận tháng nào vượt nhiều hơn. (3) `get_top_items` thêm cost center của từng vật tư và top 3 vật tư của cost center đứng đầu; `rules.md` cấm ghép khi dữ liệu không ghi. (4) Câu nối tiếp "tóm lại 1 câu": tối đa 2 con số; glossary tiếng Nhật thêm "分析" để câu phân tích được pre-fetch `explain_variance`. (5) `rules.md`: không viết "thấp hơn -x", chỉ gọi "mới phát sinh" với món có nhãn "(mới, cùng kỳ không có)", phần giống / khác không sót khung. (6) Core: `AnswerPostProcessor.separateJapaneseBold` chèn dấu cách cạnh `**` trong câu tiếng Nhật để Markdown nhận chữ đậm |
+| 2026-12-23 | Thêm `POST /api/assistant/translate` (`core/chat/AnswerTranslator`): dịch câu trả lời sang vi / en / ja cho nút "Dịch" trong khung chat, chọn LLM như `/chat`. |
+| 2026-12-23 | Sửa sau khi chấm lượt 11:01 (12 câu chạy lại, đều đạt; 24 câu còn lại chưa chạy trên bản mới): (1) câu "tóm lại 1 câu" và `rules.md`: tách mức dự báo vượt (cuối tháng) khỏi ngày bắt đầu vượt, cấm "vượt +x K$ từ ngày …". (2) Các việc đề xuất không được trùng vật tư. (3) Tiếng Nhật: dự báo dùng "見込み", không dùng "予定". (4) Quy tắc dấu trừ có thêm ví dụ tiếng Anh ("59.3 K$ below FC"). Chưa chạy lại |

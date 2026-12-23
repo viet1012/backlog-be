@@ -152,8 +152,23 @@ public class AssistantProperties {
 		// Tổng thời gian tối đa dành cho Claude trong 1 câu hỏi (giây); hết -> LLM nội bộ dùng phần còn lại của 170 s
 		private int conversationTimeoutSeconds = 90;
 
+		// Số câu hỏi Claude xử lý đồng thời, tách khỏi assistant.llm.max-concurrent (hàng đợi: dùng chung assistant.llm.*queue*)
+		private int maxConcurrent = 8;
+
+		// Thời gian giữ cache prompt: 5m | 1h. Phần cố định ~30k token; người dùng hỏi cách nhau thường > 5 phút nên 1h rẻ hơn
+		// (audit 2026-12-16/17, 24 câu: 5m phải ghi lại cache 9 lần, 1h 3 lần). Ghi 1h đắt hơn: price.cache-write-1h
+		private String cacheTtl = "1h";
+
 		// Như assistant.llm.prompt-token-warn (WARN + ngân sách kết quả tool). Đặt theo chi phí, không theo context window.
-		private int promptTokenWarn = 40000;
+		// Prompt gốc thực tế 33k–43k token (audit 2026-12-16): phải chừa đủ cho kết quả tool của các vòng sau
+		private int promptTokenWarn = 60000;
+
+		// Như assistant.llm.chars-per-token, đo với tokenizer của Claude (audit 2026-12-16: ~1.5, gồm cả mô tả tool)
+		private double charsPerToken = 1.5;
+
+		// Mỗi kết quả tool / pre-fetch gửi Claude được dài ít nhất bấy nhiêu ký tự. Giới hạn của từng tool
+		// (AssistantTool.maxResultLength) đặt theo context 16k của LLM nội bộ, làm mất phần cuối của kết quả dài
+		private int toolResultMaxChars = 8000;
 
 		// USD / ngày theo bảng F2_ProductionControl_AssistantLlmUsage; 0 = không giới hạn
 		private BigDecimal dailyBudgetUsd = new BigDecimal("5");
@@ -181,6 +196,9 @@ public class AssistantProperties {
 
 		// Ghi cache 5 phút
 		private BigDecimal cacheWrite = new BigDecimal("5");
+
+		// Ghi cache 1 giờ
+		private BigDecimal cacheWrite1h = new BigDecimal("8");
 	}
 
 	// assistant.claude.audit-db.* – DB chứa claude.CLAUDE_LOG_START / CLAUDE_LOG_END (mật khẩu: CLAUDE_AUDIT_DB_PASSWORD)

@@ -5,6 +5,7 @@ import com.anthropic.core.JsonValue;
 import com.anthropic.core.RequestOptions;
 import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.messages.CacheControlEphemeral;
+import com.anthropic.models.messages.CacheCreation;
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.Message;
@@ -51,7 +52,9 @@ import java.util.Map;
 //   - Câu trả lời có tool_use phải gửi lại NGUYÊN VẸN ở lần gọi sau (gồm block suy luận) -> giữ Message gốc.
 //   - Danh sách tool không được đổi giữa các lần gọi: yêu cầu "không gửi tools" đổi thành tool_choice none.
 //   - Không gửi temperature (API trả 400); mức suy luận đặt bằng effort, bỏ dòng "Reasoning: low" của gpt-oss.
-//   - Cache prompt đặt ở cuối system (phần cố định theo màn hình + ngôn ngữ, gồm cả tools đứng trước system).
+//   - Cache prompt đặt ở cuối system (phần cố định theo màn hình + ngôn ngữ, gồm cả tools đứng trước system),
+//     giữ assistant.claude.cache-ttl. Không cache phần hội thoại: đa số câu hỏi chỉ gọi 1 lần, ghi cache sẽ lỗ.
+//   - Kết quả tool "error=…" gửi kèm is_error.
 // Log chung chỉ ghi metadata, không ghi nội dung.
 // =========================================================
 @Slf4j
@@ -205,7 +208,7 @@ class ClaudeConversation implements LlmClient {
 					String system = withoutReasoningLine(m.content());
 					params.systemOfTextBlockParams(List.of(TextBlockParam.builder()
 							.text(system)
-							.cacheControl(CacheControlEphemeral.builder().build())
+							.cacheControl(CacheControlEphemeral.builder().ttl(cacheTtl(config.getCacheTtl())).build())
 							.build()));
 					section(text, "system", system);
 				}
@@ -218,6 +221,7 @@ class ClaudeConversation implements LlmClient {
 					toolResults.add(ContentBlockParam.ofToolResult(ToolResultBlockParam.builder()
 							.toolUseId(m.toolCallId())
 							.content(m.content())
+							.isError(m.content().startsWith("error="))
 							.build()));
 					section(text, "tool_result " + m.toolCallId(), m.content());
 				}
@@ -281,6 +285,14 @@ class ClaudeConversation implements LlmClient {
 		};
 	}
 
+	private static CacheControlEphemeral.Ttl cacheTtl(String value) {
+		return switch (value == null ? "" : value.trim().toLowerCase(Locale.ROOT)) {
+			case "5m" -> CacheControlEphemeral.Ttl.TTL_5M;
+			case "1h" -> CacheControlEphemeral.Ttl.TTL_1H;
+			default -> throw new LlmUnavailableException("assistant.claude.cache-ttl is invalid");
+		};
+	}
+
 	private static String withoutReasoningLine(String system) {
 		String line = PromptBuilder.reasoningLine(null);
 		return system.endsWith(line) ? system.substring(0, system.length() - line.length()).stripTrailing() : system;
@@ -296,7 +308,8 @@ class ClaudeConversation implements LlmClient {
 	// RESPONSE
 	// =========================================================
 
-	// inputTokens: usage.input_tokens (không gồm cache). refusal: null = trả lời bình thường
+	// inputTokens: usage.input_tokens (không gồm cache). cacheWrite1hTokens: phần của cacheWriteTokens ghi với TTL 1 giờ
+	// (giá khác). refusal: null = trả lời bình thường
 	private record Result(
 			LlmResponse response,
 			String auditText,
@@ -304,6 +317,7 @@ class ClaudeConversation implements LlmClient {
 			int inputTokens,
 			int cacheReadTokens,
 			int cacheWriteTokens,
+			int cacheWrite1hTokens,
 			int outputTokens
 	) {
 	}
@@ -314,6 +328,7 @@ class ClaudeConversation implements LlmClient {
 		int input = (int) usage.inputTokens();
 		int cacheRead = usage.cacheReadInputTokens().orElse(0L).intValue();
 		int cacheWrite = usage.cacheCreationInputTokens().orElse(0L).intValue();
+		int cacheWrite1h = usage.cacheCreation().map(CacheCreation::ephemeral1hInputTokens).orElse(0L).intValue();
 		int output = (int) usage.outputTokens();
 
 		StopReason stopReason = message.stopReason().orElse(StopReason.END_TURN);
@@ -348,7 +363,8 @@ class ClaudeConversation implements LlmClient {
 				output
 		);
 
-		return new Result(response, auditText, refused ? "stop_reason=refusal" : null, input, cacheRead, cacheWrite, output);
+		return new Result(response, auditText, refused ? "stop_reason=refusal" : null, input, cacheRead, cacheWrite,
+				cacheWrite1h, output);
 	}
 
 	// Cùng giá trị với API OpenAI-compatible (ChatOrchestrator so "length")
@@ -368,7 +384,8 @@ class ClaudeConversation implements LlmClient {
 
 		return price.getInput().multiply(BigDecimal.valueOf(r.inputTokens()))
 				.add(price.getCacheRead().multiply(BigDecimal.valueOf(r.cacheReadTokens())))
-				.add(price.getCacheWrite().multiply(BigDecimal.valueOf(r.cacheWriteTokens())))
+				.add(price.getCacheWrite().multiply(BigDecimal.valueOf(r.cacheWriteTokens() - r.cacheWrite1hTokens())))
+				.add(price.getCacheWrite1h().multiply(BigDecimal.valueOf(r.cacheWrite1hTokens())))
 				.add(price.getOutput().multiply(BigDecimal.valueOf(r.outputTokens())))
 				.divide(MILLION, 6, RoundingMode.HALF_UP);
 	}

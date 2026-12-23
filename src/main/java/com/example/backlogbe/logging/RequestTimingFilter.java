@@ -30,6 +30,7 @@ public class RequestTimingFilter extends OncePerRequestFilter {
 
 	private static final Set<String> TIMED_PATHS = Set.of(
 			"/api/assistant/chat",
+			"/api/assistant/translate",
 			"/api/backlogs/search",
 			"/api/backlogs/filter-options",
 			"/api/backlogs/summary/status",
