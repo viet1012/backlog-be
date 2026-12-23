@@ -2,6 +2,7 @@ package com.example.backlogbe.assistant.core.llm;
 
 import com.example.backlogbe.assistant.core.config.AssistantProperties;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.Semaphore;
@@ -27,8 +28,15 @@ public class LlmConcurrencyLimiter {
 	private final int maxQueue;
 	private final AtomicInteger waiting = new AtomicInteger();
 
+	// Bean: LLM nội bộ (LM Studio)
+	@Autowired
 	public LlmConcurrencyLimiter(AssistantProperties props) {
-		this.semaphore = new Semaphore(Math.max(1, props.getLlm().getMaxConcurrent()), true);
+		this(props.getLlm().getMaxConcurrent(), props);
+	}
+
+	// Suất riêng cho LLM khác (cùng cấu hình hàng đợi assistant.llm.*)
+	public LlmConcurrencyLimiter(int maxConcurrent, AssistantProperties props) {
+		this.semaphore = new Semaphore(Math.max(1, maxConcurrent), true);
 		this.queueTimeoutMs = Math.max(0, props.getLlm().getQueueTimeoutSeconds()) * 1000L;
 		this.maxQueue = Math.max(0, props.getLlm().getMaxQueue());
 	}

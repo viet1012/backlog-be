@@ -1,6 +1,7 @@
 package com.example.backlogbe.assistant.screens.costmonitoring;
 
 import com.example.backlogbe.assistant.core.tool.AssistantTool;
+import com.example.backlogbe.assistant.screens.costmonitoring.CostMonitoringLookupAnswers.Daily;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository;
@@ -12,9 +13,12 @@ import org.springframework.stereotype.Component;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitoringSnapshot.fmt;
@@ -35,14 +39,20 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitor
 //   ngày nghỉ    = "nghỉ" khi F2_Working_Date.WD_All = 0 (nhà máy nghỉ); KHÔNG suy từ thứ trong tuần.
 //                  Ngày không có dòng / lỗi đọc -> trống
 //   WD_Office    = giá trị WD_Office (0 = văn phòng nghỉ, 1 = làm việc); không có -> trống
-//   daily        = Act MTD hôm đó − Act MTD gần nhất trước đó
+//   daily        = Act MTD hôm đó − Act MTD gần nhất trước đó, trên số gốc, hiển thị 2 chữ số – cùng cách tính với
+//                  "[3 ngày chi lớn nhất]" của explain_variance (CostMonitoringLookupAnswers.dailies). Trước đây trừ 2 số đã
+//                  làm tròn 1 chữ số nên khung nhỏ lệch tới 0.1 K$ (test 2026-12-23 open-10: MOLD OT "cao nhất 02/12 và 09/12"
+//                  trong khi 3 ngày lớn nhất là 21, 02, 01/12). Bảng chi tiết của màn hình vẫn hiển thị 1 chữ số
+//   Dòng "3 ngày chi lớn nhất" / "Ngày chi thấp nhất": xếp sẵn trên số gốc, model không tự dò cột
 //   FluctDay     = Fluct cả tháng tính tại ngày đó (point.fluctTgt, đúng như tooltip chart)
 //   Fluct theo tiến độ = FluctDay × ngày làm việc đã qua / ngày làm việc cả tháng ("FC+Inven lũy kế" của màn hình chi tiết)
-//   % đã dùng    = Actual cộng dồn / FluctDay × 100
+//   % đã dùng    = Actual cộng dồn / FluctDay × 100 (Ratio của ngày đó, khác % trên màn hình khi Ratio đổi sau ngày đó)
+//   Dòng "Hiện trạng" cuối: % đã dùng theo Fluct mới nhất, cùng số với context / explain_variance
+//     (eval 2026-12-22: MOLD OT ghi 77.5% theo Fluct ngày 20 trong khi màn hình 73.8%)
 //   % ngày làm việc đã qua = tiến độ chuẩn (CostMonitoringSnapshot.elapsedShare)
 // So sánh trong ngày dùng FluctDay, không dùng Fluct cuối tháng.
-// Dòng đối chiếu cuối: Σ chi trong ngày = Actual cộng dồn mới nhất (telescoping trên số 1 chữ số),
-//   kèm danh sách ngày âm (trả hàng / điều chỉnh) – CostMonitoringDetailService dùng cùng cách tính.
+// Dòng đối chiếu cuối: Σ chi trong ngày = Actual cộng dồn mới nhất (telescoping trên số gốc),
+//   kèm danh sách ngày âm (trả hàng / điều chỉnh).
 // Tháng lấy từ tham số màn hình (model không tự đặt).
 // =========================================================
 @Slf4j
@@ -124,15 +134,20 @@ public class DailySeriesTool implements AssistantTool {
 		sb.append(t(lang,
 				"[Chi phí theo ngày] cột=ngày|thứ|ngày nghỉ (nhà máy, WD_All=0)|WD_Office (0 = văn phòng nghỉ)"
 						+ "|chi trong ngày|Actual cộng dồn|Estimate (MTD, dự kiến cộng dồn)|FC+Inven (giá trị trong ngày)"
-						+ "|FC+Inven theo tiến độ|% đã dùng|% ngày làm việc đã qua"
+						+ "|FC+Inven theo tiến độ|% đã dùng (theo FC+Inven ngày đó)|% ngày làm việc đã qua"
 						+ (monthEnd ? " (ngày sau D chưa tới: chỉ có Estimate, không phải Actual)" : ""),
 				"[Daily cost] cols=day|weekday|holiday (factory, WD_All=0)|WD_Office (0 = office closed)"
 						+ "|spent that day|cumulative actual|Estimate (MTD, expected cumulative)|FC+Inven (value on that day)"
-						+ "|FC+Inven by pace|% used|% of working days elapsed"
+						+ "|FC+Inven by pace|% used (of that day's FC+Inven)|% of working days elapsed"
 						+ (monthEnd ? " (days after D have not come yet: Estimate only, not Actual)" : ""))).append('\n');
 
+		// Chi từng ngày trên số gốc (cùng nguồn với explain_variance)
+		List<Daily> dailies = CostMonitoringLookupAnswers.dailies(snapshot, chart);
+		Map<LocalDate, Double> amounts = new HashMap<>();
+		dailies.forEach(d -> amounts.put(d.date(), d.raw()));
+
 		Double lastMtd = 0.0;
-		// Σ chi trong ngày (1 chữ số) và các ngày âm, để đối chiếu với Actual cộng dồn
+		// Σ chi trong ngày và các ngày âm, để đối chiếu với Actual cộng dồn
 		double dailySum = 0.0;
 		boolean hasActual = false;
 		List<String> negativeDays = new ArrayList<>();
@@ -145,15 +160,13 @@ public class DailySeriesTool implements AssistantTool {
 
 			int day = point.date().getDayOfMonth();
 
-			Double daily = null;
-			// Chi trong ngày = Actual cộng dồn hôm nay − hôm trước, trên số hiển thị (1 chữ số)
-			if (point.actMtd() != null) {
-				daily = CmText.subR1(point.actMtd(), lastMtd);
+			Double daily = amounts.get(point.date());
+			if (daily != null) {
 				lastMtd = point.actMtd();
 				hasActual = true;
-				dailySum = CmText.r1(dailySum + daily);
-				if (daily < 0) {
-					negativeDays.add(String.format("%02d", day) + " (" + fmt(daily) + ")");
+				dailySum += daily;
+				if (CmText.r2(daily) < 0) {
+					negativeDays.add(String.format("%02d", day) + " (" + k2(daily) + ")");
 				}
 			}
 
@@ -169,7 +182,7 @@ public class DailySeriesTool implements AssistantTool {
 					.append('|').append(weekday(point.date().getDayOfWeek(), lang))
 					.append('|').append(holidayFlag(wd == null ? null : wd.wdAll(), lang))
 					.append('|').append(flagValue(wd == null ? null : wd.wdOffice()))
-					.append('|').append(fmt(daily))
+					.append('|').append(k2(daily))
 					.append('|').append(fmt(point.actMtd()))
 					.append('|').append(fmt(point.estMtd()))
 					.append('|').append(fmt(fluctDay))
@@ -179,7 +192,9 @@ public class DailySeriesTool implements AssistantTool {
 					.append('\n');
 		}
 
-		// Đối chiếu: Σ chi trong ngày = Actual cộng dồn mới nhất (cùng số làm tròn 1 chữ số).
+		appendPeaks(sb, dailies, workingDays, chart.actMtdLatest(), lang);
+
+		// Đối chiếu: Σ chi trong ngày = Actual cộng dồn mới nhất.
 		// Model không tự cộng một vài ngày rồi so với Actual; ngày âm (trả hàng / điều chỉnh) cũng được tính.
 		if (hasActual) {
 			sb.append(t(lang, "Tổng chi trong ngày (mọi ngày đến ngày có actual mới nhất)=",
@@ -190,6 +205,19 @@ public class DailySeriesTool implements AssistantTool {
 					.append(t(lang, "|Ngày âm (trả hàng / điều chỉnh)=", "|Negative days (returns / adjustments)="))
 					.append(negativeDays.isEmpty() ? CmText.none(lang) : String.join(", ", negativeDays))
 					.append('\n');
+		}
+
+		// Hiện trạng theo Fluct mới nhất: số dùng khi nói "đã dùng x%" của khung
+		CostMonitoringAssessment current = CostMonitoringAssessment.of(snapshot, chart);
+		if (hasActual && current.usedPct() != null) {
+			sb.append(t(lang, "Hiện trạng (dùng số này khi nói khung đã dùng bao nhiêu %)=Actual ",
+							"Current status (use this for how much the chart has used)=Actual "))
+					.append(CmText.k1(current.act())).append(" / FC+Inven ").append(CmText.k1(current.fluct()))
+					.append(" = ").append(CmText.pct1(current.usedPct()));
+			if (current.pace() != null) {
+				sb.append(t(lang, "|Tiến độ chuẩn=", "|Standard pace=")).append(CmText.pct1(current.pace()));
+			}
+			sb.append('\n');
 		}
 
 		// Estimate cuối tháng + ngày dự kiến vượt Fluct (tính sẵn, model không tự dò cột Estimate)
@@ -223,6 +251,48 @@ public class DailySeriesTool implements AssistantTool {
 		}
 
 		return sb.toString().trim();
+	}
+
+	// "3 ngày chi lớn nhất=21/12 (Thứ Hai) 0.86 K$ (5.8% Actual); …|Ngày chi thấp nhất (trừ ngày nghỉ, ngày không chi)=…"
+	private static void appendPeaks(
+			StringBuilder sb, List<Daily> dailies, Map<LocalDate, WorkingDay> workingDays, Double act, String lang) {
+
+		List<Daily> spent = dailies.stream()
+				.filter(d -> CmText.r2(d.raw()) > 0)
+				.sorted(Comparator.comparingDouble(Daily::rankValue).reversed())
+				.toList();
+
+		if (spent.isEmpty()) {
+			return;
+		}
+
+		sb.append(t(lang, "3 ngày chi lớn nhất (đã xếp sẵn)=", "Top 3 spending days (already ranked)="))
+				.append(spent.stream().limit(3).map(d -> dayAmount(d, act, lang)).collect(Collectors.joining("; ")));
+
+		spent.stream()
+				.filter(d -> {
+					WorkingDay wd = workingDays.get(d.date());
+					return wd == null || wd.wdAll() == null || wd.wdAll() != 0;
+				})
+				.min(Comparator.comparingDouble(Daily::rankValue))
+				.ifPresent(low -> sb.append(t(lang, "|Ngày chi thấp nhất (trừ ngày nghỉ, ngày không chi)=",
+								"|Lowest spending day (excluding holidays and zero days)="))
+						.append(dayAmount(low, act, lang)));
+
+		sb.append('\n');
+	}
+
+	private static String dayAmount(Daily d, Double act, String lang) {
+		return CostMonitoringSnapshot.ddmm(d.date()) + " (" + weekday(d.date().getDayOfWeek(), lang) + ") " + k2(d.raw())
+				+ " K$ (" + ExplainVarianceTool.pctOfAct(d.raw(), act) + " Actual)";
+	}
+
+	// K$ 2 chữ số, như explain_variance; "-0.00" -> "0.00"; null -> trống
+	private static String k2(Double value) {
+
+		Double rounded = CmText.r2(value);
+
+		return rounded == null ? "" : String.format(Locale.ROOT, "%.2f", rounded == 0 ? 0.0 : rounded);
 	}
 
 	// month_end: Boolean hoặc chuỗi "true"; thiếu / khác -> false

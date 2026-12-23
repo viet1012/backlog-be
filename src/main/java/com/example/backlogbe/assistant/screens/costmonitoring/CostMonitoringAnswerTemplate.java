@@ -85,7 +85,7 @@ final class CostMonitoringAnswerTemplate {
 			}
 		}
 
-		CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, closed, lang, true);
+		CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, closed, currentRate, lang, true);
 		CostMonitoringAnswerGuide.appendNearlyUsedUp(sb, frames, lang, true);
 	}
 
@@ -107,7 +107,7 @@ final class CostMonitoringAnswerTemplate {
 					.append('\n');
 
 			CostMonitoringAnswerGuide.appendClosedRanking(sb, frames, lang, true);
-			CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, true, lang, true);
+			CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, true, false, lang, true);
 			return;
 		}
 
@@ -135,7 +135,7 @@ final class CostMonitoringAnswerTemplate {
 		sb.append('\n');
 
 		CostMonitoringAnswerGuide.appendRanking(sb, frames, lang, true);
-		CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, false, lang, true);
+		CostMonitoringAnswerGuide.appendAlreadyOver(sb, frames, false, false, lang, true);
 		CostMonitoringAnswerGuide.appendNearlyUsedUp(sb, frames, lang, true);
 	}
 

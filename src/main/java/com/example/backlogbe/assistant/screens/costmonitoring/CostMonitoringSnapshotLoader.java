@@ -1,6 +1,7 @@
 package com.example.backlogbe.assistant.screens.costmonitoring;
 
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository;
+import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository.DailyRatio;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
 import com.example.backlogbe.dto.costmonitoring.CostMonitoringChartResponse;
@@ -12,7 +13,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Collections;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -131,7 +134,27 @@ public class CostMonitoringSnapshotLoader {
 
 	private CostMonitoringSnapshot snapshot(String month, String simuWeek, LocalDate today) {
 		CostMonitoringChartResponse response = costMonitoringService.getChart(month, simuWeek);
-		return CostMonitoringSnapshot.of(response, today, nonWorkingDays(YearMonth.parse(response.month())));
+		YearMonth viewed = YearMonth.parse(response.month());
+		// Ratio đọc ngay sau SP để cùng thời điểm với FC+Inven của chart
+		return CostMonitoringSnapshot.of(response, today, nonWorkingDays(viewed), ratios(viewed, today));
+	}
+
+	// null = đọc lỗi (khác với rỗng = chưa có Ratio trong tháng)
+	private NavigableMap<LocalDate, DailyRatio> ratios(YearMonth month, LocalDate today) {
+
+		LocalDate from = month.atDay(1);
+		LocalDate until = RatioTrendTool.lastRatioDay(month, today);
+
+		if (until.isBefore(from)) {
+			return Collections.emptyNavigableMap();
+		}
+
+		try {
+			return Collections.unmodifiableNavigableMap(workingDateRepository.findRatios(from, until));
+		} catch (RuntimeException e) {
+			log.warn("Cost monitoring snapshot: cannot load ratios error={}", e.getClass().getSimpleName());
+			return null;
+		}
 	}
 
 	// Ngày nghỉ theo WD_Office = 0 (giống CostMonitoringDetailService.loadNonWorkingDays: target theo ngày của màn hình);

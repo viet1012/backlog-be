@@ -84,6 +84,8 @@ public final class CmText {
 	//   "Nếu từ nay chi đúng target: cuối tháng=205.3 K$; so với Fluct=+5.1 K$ (vượt Fluct); so với FC=-3.0 K$ (dưới FC)"
 	//   "Nếu giữ tốc độ hiện tại: tốc độ=9.88 K$/ngày; cuối tháng=296.4 K$; so với Fluct=…; so với FC=…"
 	//   "Ngân sách còn lại mỗi ngày=1.25 K$/ngày; Nhịp target mỗi ngày=6.45 K$/ngày (FC+Inven / số ngày làm việc); <so sánh>"
+	//   "Mức cần giảm để không vượt FC+Inven=22.4 K$, bằng 37.1% phần dự kiến còn chi từ nay (60.3 K$); mức độ: kéo về được
+	//    nhưng cần siết rõ" (chỉ khung dự báo vượt; recoverLevel)
 	// Bên trong mỗi phần dùng "; " (không dùng "|") để ghép được vào dòng context.
 	// =========================================================
 
@@ -129,7 +131,56 @@ public final class CmText {
 		}
 		parts.add(budget.toString());
 
+		String cut = cutNeeded(a, lang);
+		if (cut != null) {
+			parts.add(cut);
+		}
+
 		return parts;
+	}
+
+	// Mức cần giảm so với dự báo chính (model không tự tính); null = không dự báo vượt / thiếu số
+	private static String cutNeeded(CostMonitoringAssessment a, String lang) {
+
+		Double remaining = a.estimateRemaining();
+		if (remaining == null || remaining <= 0) {
+			return null;
+		}
+
+		String label = t(lang, "Mức cần giảm để không vượt FC+Inven=", "Cut needed to stay within FC+Inven=");
+
+		if (a.alreadyOver()) {
+			return label + t(lang, "không còn kéo về được vì Actual đã vượt; phần dự kiến còn chi từ nay ",
+					"no longer recoverable, Actual is already above; expected spending from now ") + k1(remaining)
+					+ t(lang, ", giảm phần này chỉ làm mức vượt nhỏ lại", ", cutting it only makes the excess smaller");
+		}
+
+		Double pct = a.cutNeededPct();
+		return pct == null ? null
+				: label + k1(a.estimateOver()) + t(lang, ", bằng ", ", equal to ") + pct1(pct)
+				+ t(lang, " phần dự kiến còn chi từ nay (", " of the expected spending from now (") + k1(remaining) + ")"
+				+ t(lang, "; mức độ: ", "; difficulty: ") + recoverLevel(pct, lang);
+	}
+
+	// Khó hay dễ kéo về theo % cần giảm của phần dự kiến còn chi (CostMonitoringAssessment.cutNeededPct).
+	// Mốc 20 / 40 / 60 tự đặt, chưa phải quy định của nghiệp vụ (cần xác nhận).
+	static String recoverLevel(Double cutPct, String lang) {
+
+		Double pct = r1(cutPct);
+
+		if (pct == null) {
+			return noData(lang);
+		}
+		if (pct < 20) {
+			return t(lang, "kéo về được", "can be pulled back");
+		}
+		if (pct <= 40) {
+			return t(lang, "kéo về được nhưng cần siết rõ", "can be pulled back with clear tightening");
+		}
+		if (pct <= 60) {
+			return t(lang, "còn kéo về được nhưng khó", "can still be pulled back, but hard");
+		}
+		return t(lang, "rất khó, gần như không kịp", "very hard, almost out of reach");
 	}
 
 	/*
@@ -166,6 +217,61 @@ public final class CmText {
 				+ signedK(a.estimateOverFc(),
 				t(lang, "dự báo vượt FC", "forecast above FC"),
 				t(lang, "dự báo dưới FC, còn dư", "forecast below FC, headroom"));
+	}
+
+	// =========================================================
+	// NGUYÊN NHÂN PHẦN VƯỢT FC+Inven (1 cách tính cho context, explain_variance và khối KẾT LUẬN)
+	//
+	//   Phần vượt = target bị hạ (FC − FC+Inven) + phần vượt chính FC (số so − FC); cộng đúng trên số đã làm tròn.
+	//   Số so: Actual khi đã vượt thực tế / tháng đã kết thúc, dự báo chính khi chưa vượt.
+	// Test 2026-12-23: cùng PRESS T&SL, câu thì nói "do chi nhanh", câu thì nói "do target bị hạ" vì model tự suy ra.
+	// =========================================================
+
+	//   "target bị hạ +22.5 K$ (toàn bộ; so với FC là -0.5 K$, không vượt)"
+	//   "target bị hạ +41.0 K$ (70.3%) + dự báo vượt FC +17.3 K$ (29.7%)"
+	//   "dự báo vượt FC +5.0 K$ (toàn bộ; target không bị hạ)"
+	// Không vượt / thiếu số -> null
+	public static String overCause(CostMonitoringAssessment a, String lang) {
+
+		boolean actual = a.closed() || a.alreadyOver();
+		Double value = actual ? a.act() : a.estimateEom();
+		Double total = subR1(value, a.fluct());
+		Double targetCut = subR1(a.fc(), a.fluct());
+		Double overFc = subR1(value, a.fc());
+
+		if (total == null || targetCut == null || overFc == null || total <= 0) {
+			return null;
+		}
+
+		String cut = t(lang, "target bị hạ ", "target cut ") + signedK(targetCut);
+		String spend = (actual ? t(lang, "chi vượt FC ", "spending above FC ") : t(lang, "dự báo vượt FC ", "forecast above FC "))
+				+ signedK(overFc);
+
+		if (overFc <= 0) {
+			return cut + t(lang, " (toàn bộ; so với FC là ", " (all of it; vs FC ") + signedK(overFc)
+					+ t(lang, ", không vượt)", ", not above)");
+		}
+		if (targetCut <= 0) {
+			return spend + (targetCut < 0
+					? t(lang, " (toàn bộ; target được nâng ", " (all of it; target raised ") + k1(-targetCut) + ")"
+					: t(lang, " (toàn bộ; target không bị hạ)", " (all of it; target not cut)"));
+		}
+
+		return cut + " (" + pct1(targetCut / total * 100) + ") + " + spend + " (" + pct1(overFc / total * 100) + ")";
+	}
+
+	// Phần của dòng 1 khung: "|Nguyên nhân dự báo vượt=…" / "|Nguyên nhân đã vượt=…"; không vượt -> ""
+	public static String overCausePart(CostMonitoringAssessment a, String lang) {
+
+		String cause = overCause(a, lang);
+
+		if (cause == null) {
+			return "";
+		}
+
+		return (a.closed() || a.alreadyOver()
+				? t(lang, "|Nguyên nhân đã vượt=", "|Cause of excess=")
+				: t(lang, "|Nguyên nhân dự báo vượt=", "|Cause of forecast excess=")) + cause;
 	}
 
 	public static String projectedLine(CostMonitoringAssessment a, int workDays, String lang) {
@@ -402,8 +508,8 @@ public final class CmText {
 					t(lang, "Chưa vượt nhưng đang chi nhiều hơn tiến độ", "Not over yet but spending ahead of pace");
 			case ExplainVarianceTool.CAUSE_ON_TRACK -> t(lang, "Chi trong tiến độ", "Spending within pace");
 			case ExplainVarianceTool.CAUSE_TARGET_CUT ->
-					t(lang, "Vượt chủ yếu do target bị hạ (doanh số/tồn kho thấp)",
-							"Over mainly because the target was cut (low sales/inventory)");
+					t(lang, "Vượt chủ yếu do target bị hạ theo Ratio",
+							"Over mainly because the target was cut by the Ratio");
 			case ExplainVarianceTool.CAUSE_OVER_SPEND ->
 					t(lang, "Vượt chủ yếu do chi nhiều hơn FC", "Over mainly because spending exceeded FC");
 			case ExplainVarianceTool.CAUSE_BOTH ->
@@ -663,6 +769,28 @@ public final class CmText {
 				: t(lang, " (bằng ", " (") + pct1(a.projectedPctOfFluct()) + t(lang, " FC+Inven)", " of FC+Inven)"))
 				+ "; " + versus("FC+Inven", a.projectedOver(), a.projectedOverPct(), lang)
 				+ "; " + versus("FC", a.projectedOverFc(), null, lang);
+	}
+
+
+	// Tối đa số tên khung nêu trong ngoặc của alreadyPart
+	private static final int ALREADY_NAMES = 3;
+
+	// "8/9 khung dự báo vượt FC+Inven (theo PL), trong đó 1 khung đã vượt thực tế (PRESS OT)"
+	//   over: số khung theo CostMonitoringAssessment.overOrWillExceed (đã gồm khung đã vượt thực tế); basis: " (theo PL)"…
+	static String forecastOverCount(int over, int total, java.util.List<String> already, String basis, String lang) {
+		return over + "/" + total + t(lang, " khung dự báo vượt FC+Inven", " frame(s) forecast above FC+Inven") + basis
+				+ alreadyPart(already, lang);
+	}
+
+	// ", trong đó 1 khung đã vượt thực tế (PRESS OT)"; không có khung nào -> ""
+	static String alreadyPart(java.util.List<String> already, String lang) {
+
+		if (already.isEmpty()) {
+			return "";
+		}
+
+		return t(lang, ", trong đó " + already.size() + " khung đã vượt thực tế", ", " + already.size() + " of them already above")
+				+ (already.size() <= ALREADY_NAMES ? " (" + String.join(", ", already) + ")" : "");
 	}
 
 

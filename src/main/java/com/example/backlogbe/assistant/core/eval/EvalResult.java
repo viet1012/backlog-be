@@ -12,6 +12,10 @@ import java.util.List;
  *   answerIntent : loại câu hỏi màn hình phân loại (null = không khớp)
  *   mismatches   : kỳ vọng llmCallCount / answerSource / answerIntent không khớp, vd "answerIntent: expected=ranking
  *                  actual=overview" (có -> pass = false)
+ *   group        : nhóm câu (EvalCase.group), null = bộ kiểm tra hồi quy
+ *   model, effort: model / mức suy luận đã trả lời (phân biệt LLM ngoài với LLM nội bộ khi chạy lại); null = template
+ *   toolCalls    : tool model TỰ gọi (tools gồm cả pre-fetch)
+ *   checklist    : tiêu chí để người đọc chấm (EvalCase.checklist), không tính vào pass
  */
 public record EvalResult(
 		int index,
@@ -27,6 +31,11 @@ public record EvalResult(
 		int llmCallCount,
 		String answerSource,
 		String answerIntent,
-		List<String> mismatches
+		List<String> mismatches,
+		String group,
+		String model,
+		String effort,
+		List<String> toolCalls,
+		List<String> checklist
 ) {
 }

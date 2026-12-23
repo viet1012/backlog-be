@@ -2,11 +2,13 @@ package com.example.backlogbe.assistant.screens.costmonitoring;
 
 import com.example.backlogbe.assistant.core.tool.AssistantTool;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
+import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemCenterDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopCostCenterDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopItemDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTopMachineDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostTopItemsRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -16,6 +18,7 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 
@@ -26,6 +29,9 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 //   Top vật tư     : Code|Text|Category|tổng Qty + QtyUnit|K$   (tổng âm -> "(điều chỉnh)")
 //   Top cost center: PLcostcentername (PLcostcenter)|K$
 //   Top máy        : Machine|K$   (bỏ Machine rỗng)
+// Mỗi vật tư kèm cost center dùng nhiều tiền nhất cho món đó; thêm "[Vật tư lớn nhất của cost center …]" = top 3 vật tư của
+//   cost center đứng đầu (test 2026-12-23 open-30: model ghép vật tư lớn nhất với cost center lớn nhất dù không có số nào nối
+//   hai thứ). Lỗi truy vấn phần này -> bỏ cột và mục đó, các phần khác vẫn trả.
 // Mỗi dòng có "% của Actual" (tỷ trọng); cuối mỗi phần: "Tổng top N …" = K$ cộng sẵn + % của Actual
 //   (model không tự cộng / tự tính %).
 // Dòng cuối: tổng K$ mọi dòng thỏa bộ lọc (gồm dòng âm) + ghi chú chưa gồm phân bổ.
@@ -33,6 +39,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 // Khoảng ngày: đầu tháng -> mốc actual (T&SL: hôm qua, RM: ngày cuối có dữ liệu), không quá cuối tháng.
 // Chỉ cost center trực tiếp của bộ phận (không gồm chi phí chung phân bổ F2/HT2/HT-G).
 // =========================================================
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class TopItemsTool implements AssistantTool {
@@ -40,6 +47,7 @@ public class TopItemsTool implements AssistantTool {
 	private static final List<String> COSTS = List.of("T&SL", "RM");
 	private static final int DEFAULT_LIMIT = 5;
 	private static final int MAX_LIMIT = 10;
+	private static final int CENTER_ITEMS = 3;
 
 	private final CostMonitoringSnapshotLoader loader;
 	private final CostTopItemsRepository repository;
@@ -69,6 +77,12 @@ public class TopItemsTool implements AssistantTool {
 		);
 	}
 
+	// Mặc định 3000: top 10 kèm cột cost center dài hơn, bị cắt mất dòng tổng
+	@Override
+	public int maxResultLength(Map<String, Object> args) {
+		return 3600;
+	}
+
 	@Override
 	public String execute(Map<String, Object> args, Map<String, String> screenParams, String lang) {
 
@@ -95,6 +109,8 @@ public class TopItemsTool implements AssistantTool {
 		List<CostTopCostCenterDto> centers = repository.findTopCostCenters(cost, from, to, costCenters, limit);
 		List<CostTopMachineDto> machines = repository.findTopMachines(cost, from, to, costCenters, limit);
 		Double total = repository.findTotal(cost, from, to, costCenters);
+		String topCenter = centers.isEmpty() ? null : centers.get(0).name();
+		List<CostItemCenterDto> itemCenters = itemCenters(cost, from, to, costCenters, items, topCenter);
 
 		// Act của khung trên chart, để tính tỷ trọng từng dòng (pct_act = K$ / Act × 100)
 		CostChartDto chart = loader.load(screenParams).find(div, cost);
@@ -111,7 +127,11 @@ public class TopItemsTool implements AssistantTool {
 
 		sb.append(t(lang,
 				"[Top vật tư] cột=Vật tư (Code)|Category|Số lượng|K$|% của Actual",
-				"[Top items] cols=Item (Code)|Category|Qty|K$|% of Actual")).append('\n');
+				"[Top items] cols=Item (Code)|Category|Qty|K$|% of Actual"))
+				.append(itemCenters.isEmpty() ? "" : t(lang,
+						"|Cost center dùng món này nhiều nhất (K$ của món ở nơi đó)",
+						"|Cost center using this item most (K$ of the item there)"))
+				.append('\n');
 		if (items.isEmpty()) {
 			sb.append(CmText.none(lang)).append('\n');
 		}
@@ -124,7 +144,15 @@ public class TopItemsTool implements AssistantTool {
 			if (item.amountK() != null && item.amountK() < 0) {
 				sb.append(t(lang, " (điều chỉnh)", " (adjustment)"));
 			}
-			sb.append('|').append(pctAct(item.amountK(), act)).append('\n');
+			sb.append('|').append(pctAct(item.amountK(), act));
+			if (!itemCenters.isEmpty()) {
+				sb.append('|').append(itemCenters.stream()
+						.filter(c -> c.code().equalsIgnoreCase(item.code()))
+						.findFirst()
+						.map(c -> clean(c.costCenter()) + " " + k(c.amountK()))
+						.orElse(""));
+			}
+			sb.append('\n');
 		}
 		appendTopTotal(sb, items.stream().map(CostTopItemDto::amountK).toList(),
 				t(lang, "vật tư", "items"), act, lang);
@@ -146,6 +174,7 @@ public class TopItemsTool implements AssistantTool {
 		}
 		appendTopTotal(sb, centers.stream().map(CostTopCostCenterDto::amountK).toList(),
 				t(lang, "cost center", "cost centers"), act, lang);
+		appendCenterItems(sb, itemCenters, topCenter, lang);
 
 		sb.append(t(lang,
 				"[Top máy] cột=Machine|K$|% của Actual",
@@ -172,6 +201,38 @@ public class TopItemsTool implements AssistantTool {
 		return sb.toString();
 	}
 
+	private List<CostItemCenterDto> itemCenters(
+			String cost, LocalDate from, LocalDate to, List<String> costCenters, List<CostTopItemDto> items, String topCenter) {
+
+		List<String> codes = items.stream().map(CostTopItemDto::code).filter(Objects::nonNull).distinct().toList();
+
+		try {
+			return repository.findItemCenters(cost, from, to, costCenters, codes, topCenter);
+		} catch (RuntimeException e) {
+			log.warn("get_top_items: cannot load items by cost center error={}", e.getClass().getSimpleName());
+			return List.of();
+		}
+	}
+
+	// Vật tư lớn nhất của chính cost center đứng đầu (không phải của cả khung)
+	private static void appendCenterItems(StringBuilder sb, List<CostItemCenterDto> rows, String center, String lang) {
+
+		List<CostItemCenterDto> top = rows.stream()
+				.filter(r -> center != null && center.equalsIgnoreCase(r.costCenter()))
+				.limit(CENTER_ITEMS)
+				.toList();
+
+		if (top.isEmpty()) {
+			return;
+		}
+
+		sb.append(t(lang, "[Vật tư lớn nhất của cost center ", "[Largest items of cost center ")).append(clean(center))
+				.append(t(lang, "] cột=Vật tư (Code)|K$ ở nơi này", "] cols=Item (Code)|K$ there")).append('\n');
+
+		for (CostItemCenterDto row : top) {
+			sb.append(CmText.itemLabel(row.code(), row.name(), lang)).append('|').append(k(row.amountK())).append('\n');
+		}
+	}
 
 	// =========================================================
 	// FORMAT

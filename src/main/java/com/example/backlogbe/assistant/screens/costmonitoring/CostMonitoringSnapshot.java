@@ -1,14 +1,17 @@
 package com.example.backlogbe.assistant.screens.costmonitoring;
 
+import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository.DailyRatio;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
 import com.example.backlogbe.dto.costmonitoring.CostMonitoringChartResponse;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
 
 // =========================================================
@@ -20,6 +23,9 @@ import java.util.Set;
 // N: số ngày trong tháng.
 // nonWorkingDays: ngày nghỉ trong tháng (WD_Office = 0, cùng lịch với target theo ngày của màn hình chi tiết);
 //    rỗng (không đọc được lịch) -> coi mọi ngày là ngày làm việc.
+// ratios: Ratio Sale&Inven theo ngày (ngày 1 -> RatioTrendTool.lastRatioDay), đọc CÙNG LÚC với chart. Mọi nơi
+//    lấy Ratio từ đây, không query riêng: FC+Inven = FC × (1 + Ratio) phải khớp nhau (test 2026-12-23: Ratio đổi lúc 08:30,
+//    chart còn trong cache 3 phút -> câu trả lời ghi Ratio mới cạnh FC+Inven cũ). null = đọc Ratio bị lỗi.
 // monthClosed(): tháng đang xem < tháng hiện tại, hoặc D = N.
 // =========================================================
 public record CostMonitoringSnapshot(
@@ -29,7 +35,8 @@ public record CostMonitoringSnapshot(
 		int d,
 		int n,
 		boolean dFromActual,
-		Set<LocalDate> nonWorkingDays
+		Set<LocalDate> nonWorkingDays,
+		NavigableMap<LocalDate, DailyRatio> ratios
 ) {
 
 	public static final List<String> DIVS = List.of("PRESS", "MOLD", "GUIDE");
@@ -67,6 +74,15 @@ public record CostMonitoringSnapshot(
 			LocalDate today,
 			Set<LocalDate> nonWorkingDays
 	) {
+		return of(response, today, nonWorkingDays, Collections.emptyNavigableMap());
+	}
+
+	public static CostMonitoringSnapshot of(
+			CostMonitoringChartResponse response,
+			LocalDate today,
+			Set<LocalDate> nonWorkingDays,
+			NavigableMap<LocalDate, DailyRatio> ratios
+	) {
 
 		YearMonth month = YearMonth.parse(response.month());
 		int n = month.lengthOfMonth();
@@ -83,10 +99,15 @@ public record CostMonitoringSnapshot(
 		}
 
 		if (latestActual != null && YearMonth.from(latestActual).equals(month)) {
-			return new CostMonitoringSnapshot(response, month, today, latestActual.getDayOfMonth(), n, true, nonWorkingDays);
+			return new CostMonitoringSnapshot(response, month, today, latestActual.getDayOfMonth(), n, true, nonWorkingDays, ratios);
 		}
 
-		return new CostMonitoringSnapshot(response, month, today, elapsedDays(month, today), n, false, nonWorkingDays);
+		return new CostMonitoringSnapshot(response, month, today, elapsedDays(month, today), n, false, nonWorkingDays, ratios);
+	}
+
+	// Như ratios, đọc lỗi -> rỗng (nơi chỉ hiển thị thêm Ratio, thiếu thì bỏ qua)
+	public NavigableMap<LocalDate, DailyRatio> ratiosOrEmpty() {
+		return ratios == null ? Collections.emptyNavigableMap() : ratios;
 	}
 
 	// Tháng hiện tại -> ngày hôm nay; tháng đã qua -> N; tháng tương lai -> 0

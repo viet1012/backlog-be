@@ -338,6 +338,17 @@ public record CostMonitoringAssessment(
 		return CmText.subR1(forecast, fc);
 	}
 
+	// Phần dự kiến còn chi từ nay đến cuối tháng = estimateEom − Actual
+	public Double estimateRemaining() {
+		return CmText.subR1(forecast, act);
+	}
+
+	// % phải giảm trong phần dự kiến còn chi để cuối tháng không vượt Fluct = estimateOver / estimateRemaining × 100.
+	// Không dự báo vượt / đã vượt thực tế / không còn khoản dự kiến chi -> null
+	public Double cutNeededPct() {
+		return alreadyOver() || !estimateWillExceed() ? null : pctOf(estimateOver(), estimateRemaining());
+	}
+
 	// estimateEom / Fluct × 100 (số đã làm tròn 1 chữ số); thiếu / Fluct ≤ 0 -> null
 	public Double estimatePctOfFluct() {
 		return pctOf(forecast, fluct);
@@ -356,6 +367,11 @@ public record CostMonitoringAssessment(
 	// "Vượt FC %" của Actual (tháng đã kết thúc) = (Actual / FC × 100, làm tròn 1 chữ số) − 100
 	public Double actOverFcPct() {
 		return overPct(pctOf(act, fc));
+	}
+
+	// "Vượt Fluct %" của Actual (tháng đã kết thúc) = (Actual / Fluct × 100, làm tròn 1 chữ số) − 100
+	public Double actOverPct() {
+		return overPct(pctOf(act, fluct));
 	}
 
 	// Dự báo chính vượt Fluct (= forecastStatus WILL_EXCEED)
@@ -391,6 +407,12 @@ public record CostMonitoringAssessment(
 	// Actual đã vượt Fluct (chế độ OVER)
 	public boolean alreadyOver() {
 		return MODE_OVER.equals(mode);
+	}
+
+	// QUY TẮC ĐẾM DUY NHẤT "N khung dự báo vượt FC+Inven": dự báo vượt HOẶC đã vượt thực tế (khung đã vượt là một phần của N,
+	// không cộng thêm). Mọi câu có số khung dự báo vượt đều đếm bằng hàm này, ghi bằng CmText.forecastOverCount / alreadyPart.
+	public boolean overOrWillExceed() {
+		return alreadyOver() || estimateWillExceed();
 	}
 
 	// 2 cách dự báo trái chiều so với Fluct (1 cách vượt, cách kia không); thiếu số -> false

@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
 // 0. Chuẩn hoá gạch nối / khoảng trắng Unicode (normalizeTypography, mọi lang).
 // 0b. Bỏ nhãn khối dữ liệu nội bộ "[Dữ liệu tháng …]" / "[Kết quả … đã tra sẵn]" nếu model trích ra (stripBlockLabels).
 // 2. lang = vi: dấu phẩy thập phân -> dấu chấm (normalizeDecimalComma).
+// 3. Câu trả lời có chữ Nhật: chèn dấu cách cạnh "**" để Markdown nhận chữ đậm (separateJapaneseBold).
 // =========================================================
 @Slf4j
 @Component
@@ -77,7 +78,59 @@ public class AnswerPostProcessor {
 
 		result = replaceInternalCodes(result, labels(screenKey, lang), screenKey);
 
+		result = separateJapaneseBold(result);
+
 		return PromptBuilder.LANG_VI.equals(lang) ? normalizeDecimalComma(result) : result;
+	}
+
+
+	// =========================================================
+	// CHỮ ĐẬM TRONG CÂU TIẾNG NHẬT
+	//
+	// CommonMark: "**" đóng đứng sau dấu câu / ký hiệu ($, %, ）) thì phía sau nó phải là khoảng trắng hoặc dấu câu. Tiếng Nhật viết
+	// liền ("**79.4 K$**で") nên "**" không được nhận là dấu đóng: lộ "**" và đậm lệch sang đoạn sau (test 2026-12-23).
+	// "**" mở đứng trước dấu câu ("を**+23.6 K$") cũng vậy. -> Chèn 1 dấu cách bên ngoài cặp "**" ở đúng các chỗ đó.
+	// Chỉ áp dụng khi câu trả lời có kana (tiếng Việt / Anh giữ nguyên); "**" lẻ không thành cặp thì để nguyên.
+	// =========================================================
+
+	private static final Pattern KANA = Pattern.compile("[\\p{IsHiragana}\\p{IsKatakana}]");
+	private static final Pattern BOLD = Pattern.compile("(?<!\\*)\\*\\*(?!\\*)((?:(?!\\*\\*)[^\\n])+)\\*\\*(?!\\*)");
+
+	static String separateJapaneseBold(String answer) {
+
+		if (answer == null || !answer.contains("**") || !KANA.matcher(answer).find()) {
+			return answer;
+		}
+
+		Matcher matcher = BOLD.matcher(answer);
+		StringBuilder sb = new StringBuilder();
+		int last = 0;
+
+		while (matcher.find()) {
+
+			String text = matcher.group(1).strip();
+			sb.append(answer, last, matcher.start());
+			last = matcher.end();
+
+			if (text.isEmpty()) {
+				sb.append(matcher.group());
+				continue;
+			}
+
+			if (matcher.start() > 0 && Character.isLetterOrDigit(answer.charAt(matcher.start() - 1))
+					&& !Character.isLetterOrDigit(text.charAt(0))) {
+				sb.append(' ');
+			}
+
+			sb.append("**").append(text).append("**");
+
+			if (last < answer.length() && Character.isLetterOrDigit(answer.charAt(last))
+					&& !Character.isLetterOrDigit(text.charAt(text.length() - 1))) {
+				sb.append(' ');
+			}
+		}
+
+		return sb.append(answer, last, answer.length()).toString();
 	}
 
 

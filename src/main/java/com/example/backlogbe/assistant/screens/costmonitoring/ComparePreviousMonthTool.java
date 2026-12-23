@@ -18,6 +18,9 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CostMonitor
 // Tháng trước (so với tháng đang xem): FC, Fluct, Act cuối tháng,
 // Act cùng kỳ (ngày D, không quá số ngày tháng trước).
 // Kèm số tháng này để model so sánh.
+// "[Mức vượt FC+Inven]": tháng trước (Actual cả tháng) và tháng này (dự báo chính; tháng đã kết thúc: Actual), nguyên nhân
+//   (CmText.overCause) và kết luận tháng nào vượt nhiều hơn theo K$ và theo % – test 2026-12-23 open-32: model nói tháng 11
+//   "còn nặng hơn" chỉ vì đã vượt thực tế, trong khi +21.1 K$ (+13.5%) thấp hơn dự báo tháng 12 +24.2 K$ (+14.8%).
 // =========================================================
 @Component
 @RequiredArgsConstructor
@@ -113,9 +116,87 @@ public class ComparePreviousMonthTool implements AssistantTool {
 							: actDiff > 0 ? t(lang, "tháng này chi nhiều hơn", "spending higher this month")
 							: actDiff < 0 ? t(lang, "tháng này chi ít hơn", "spending lower this month")
 							: t(lang, "bằng nhau", "equal"));
+
+			appendExcess(sb, CostMonitoringAssessment.of(previous, prev), CostMonitoringAssessment.of(current, cur), lang);
 		}
 
 		return sb.toString().trim();
+	}
+
+	// Mức vượt FC+Inven có dấu (âm = còn trong FC+Inven): k = K$, pct = % so với FC+Inven
+	private record Excess(Double k, Double pct) {
+
+		// Tháng đã kết thúc: Actual; tháng đang diễn ra: dự báo chính
+		static Excess of(CostMonitoringAssessment a) {
+			return a.closed()
+					? new Excess(CmText.subR1(a.act(), a.fluct()), a.actOverPct())
+					: new Excess(a.estimateOver(), a.estimateOverPct());
+		}
+
+		boolean known() {
+			return k != null && pct != null;
+		}
+
+		String text() {
+			return CmText.signedK(k) + " (" + CmText.signedPct1(pct) + ")";
+		}
+	}
+
+	private static void appendExcess(
+			StringBuilder sb, CostMonitoringAssessment prev, CostMonitoringAssessment cur, String lang) {
+
+		// Tháng trước chưa kết thúc (đang xem tháng tương lai) hoặc thiếu số: không so
+		Excess p = prev.closed() ? Excess.of(prev) : new Excess(null, null);
+		Excess c = Excess.of(cur);
+
+		if (!p.known() || !c.known()) {
+			return;
+		}
+
+		sb.append('\n').append(t(lang, "[Mức vượt FC+Inven] Tháng trước (Actual cả tháng)=",
+						"[Excess over FC+Inven] Previous month (Actual, full month)=")).append(p.text())
+				.append(cause(prev, lang))
+				.append(cur.closed()
+						? t(lang, "|Tháng này (Actual cả tháng)=", "|This month (Actual, full month)=")
+						: t(lang, "|Tháng này (dự báo cuối tháng, chưa phải Actual)=", "|This month (month-end forecast, not Actual)="))
+				.append(c.text())
+				// Khung đã vượt giữa tháng: overCause tính trên Actual, không khớp số dự báo ở dòng này
+				.append(cur.closed() || !cur.alreadyOver() ? cause(cur, lang) : "")
+				.append(t(lang, "|Kết luận mức vượt=", "|Excess conclusion=")).append(verdict(p, c, lang));
+	}
+
+	private static String cause(CostMonitoringAssessment a, String lang) {
+		String cause = CmText.overCause(a, lang);
+		return cause == null ? "" : t(lang, ", nguyên nhân: ", ", cause: ") + cause;
+	}
+
+	private static String verdict(Excess prev, Excess cur, String lang) {
+
+		boolean prevOver = prev.k() > 0;
+		boolean curOver = cur.k() > 0;
+
+		if (!prevOver || !curOver) {
+			return !prevOver && !curOver ? t(lang, "cả hai tháng đều không vượt", "neither month is above FC+Inven")
+					: prevOver ? t(lang, "chỉ tháng trước vượt", "only the previous month is above FC+Inven")
+					: t(lang, "chỉ tháng này vượt", "only this month is above FC+Inven");
+		}
+
+		int byK = Double.compare(cur.k(), prev.k());
+		int byPct = Double.compare(cur.pct(), prev.pct());
+
+		if (byK == byPct) {
+			return t(lang, "cả hai tháng đều vượt; ", "both months are above FC+Inven; ") + heavier(byK, lang)
+					+ t(lang, " (cả K$ và %)", " (both K$ and %)");
+		}
+
+		return t(lang, "cả hai tháng đều vượt; theo K$: ", "both months are above FC+Inven; by K$: ") + heavier(byK, lang)
+				+ t(lang, "; theo %: ", "; by %: ") + heavier(byPct, lang);
+	}
+
+	private static String heavier(int compare, String lang) {
+		return compare > 0 ? t(lang, "tháng này vượt nhiều hơn", "this month is further above")
+				: compare < 0 ? t(lang, "tháng trước vượt nhiều hơn", "the previous month was further above")
+				: t(lang, "hai tháng vượt bằng nhau", "both months are equally above");
 	}
 
 	// "01–10/11 vs 01–10/10" (tháng này vs tháng trước, cùng số ngày)

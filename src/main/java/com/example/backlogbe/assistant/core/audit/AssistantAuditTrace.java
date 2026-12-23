@@ -24,6 +24,10 @@ public class AssistantAuditTrace {
 	public static final String ANSWER_LLM = "llm";
 	public static final String ANSWER_TEMPLATE = "template";
 
+	// LLM đang dùng cho câu hỏi (usedEngine)
+	public static final String ENGINE_CLAUDE = "claude";
+	public static final String ENGINE_LOCAL = "local";
+
 	private final long startNanos = System.nanoTime();
 
 	// "chat" (POST /api/assistant/chat) | "eval" (POST /api/assistant/eval)
@@ -43,6 +47,9 @@ public class AssistantAuditTrace {
 	Long prefetchMs;
 	String model;
 	String reasoningEffort;
+	// Trả về FE (AssistantChatResponse.answeredBy), không ghi vào file audit (đã có model)
+	private String engine;
+	private boolean fallback;
 	// AnswerGuide: null = màn hình không trả hướng dẫn; toolChoice mặc định "auto"
 	String answerIntent;
 	// Chuỗi debug phân loại intent của màn hình (AnswerGuide.intentMatch); null = không có
@@ -75,9 +82,16 @@ public class AssistantAuditTrace {
 		this.question = question;
 	}
 
-	public void model(String model, String reasoningEffort) {
+	public void model(String engine, String model, String reasoningEffort) {
+		this.engine = engine;
 		this.model = model;
 		this.reasoningEffort = reasoningEffort;
+	}
+
+	// Claude lỗi, trả lời lại bằng LLM nội bộ
+	public void fallbackToLocal(String model, String reasoningEffort) {
+		model(ENGINE_LOCAL, model, reasoningEffort);
+		this.fallback = true;
 	}
 
 	public void contextMs(long ms) {
@@ -159,6 +173,29 @@ public class AssistantAuditTrace {
 
 	public String answerSource() {
 		return answerSource;
+	}
+
+	// Model / effort của lần gọi LLM cuối cùng; null = chưa gọi LLM (template)
+	public String usedModel() {
+		return llmCalls.isEmpty() ? null : model;
+	}
+
+	// "template" | "claude" | "local"; null = không xác định
+	public String usedEngine() {
+		return ANSWER_TEMPLATE.equals(answerSource) ? ANSWER_TEMPLATE : llmCalls.isEmpty() ? null : engine;
+	}
+
+	public boolean fallback() {
+		return fallback;
+	}
+
+	public String usedEffort() {
+		return llmCalls.isEmpty() ? null : reasoningEffort;
+	}
+
+	// Tên các tool model tự gọi, theo thứ tự (không gồm pre-fetch)
+	public List<String> modelToolNames() {
+		return toolCalls.stream().map(ToolRun::name).toList();
 	}
 
 	public void success(String answer) {

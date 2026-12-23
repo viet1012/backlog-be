@@ -62,6 +62,13 @@ public interface ScreenModule {
 		return null;
 	}
 
+	// Như trên, kèm các câu người dùng đã hỏi trước trong hội thoại (cũ -> mới, rỗng = câu đầu tiên): module nhận ra câu nối
+	// tiếp ("phần đó", "tóm lại"…) để không trả template tính như câu độc lập. ChatOrchestrator gọi hàm này;
+	// mặc định bỏ qua lượt trước.
+	default AnswerGuide answerGuide(String question, List<String> previousQuestions, Map<String, String> params, String lang) {
+		return answerGuide(question, params, lang);
+	}
+
 	// Câu hỏi về KHOẢNG nhiều tháng (QuestionMonthDetector.range: "trong 3 tháng", "quý này", "từ tháng 8 đến 10"…):
 	// màn hình tự trả lời bằng template tính theo cả khoảng (params = params tháng đang xem). Chỉ nhận AnswerGuide có
 	// directAnswer (kết luận tính theo 1 tháng không áp dụng). null = không (mặc định) -> LLM với context các tháng

@@ -461,7 +461,8 @@ public class CostMonitoringManagerAnswers {
 		}
 
 		if (MULTI_MONTH.equals(kind)) {
-			return multiMonth(snapshot, CostMonitoringLookupAnswers.frames(question, params), monthsBack(f), lang);
+			// Có OT như câu 1 tháng (eval 2026-12-22: tháng 9 ghi 3/6 khung vượt, câu "Tháng 9 có gì bất thường" ghi 6 khung)
+			return multiMonth(snapshot, CostMonitoringLookupAnswers.frames(question, params, true), monthsBack(f), lang);
 		}
 		if (FACTORY_PREV.equals(kind)) {
 			return factoryPrev(snapshot, scope(question), lang);
@@ -885,6 +886,7 @@ public class CostMonitoringManagerAnswers {
 
 		StringBuilder sb = new StringBuilder();
 		List<Row> flagged = flagged(rows);
+		String already = alreadyPart(flagged, lang);
 
 		if (points.isEmpty()) {
 			sb.append(t(lang, "Không có điểm cần chú ý gấp: không khung T&SL / RM nào vượt hay dự báo vượt FC+Inven, "
@@ -892,9 +894,9 @@ public class CostMonitoringManagerAnswers {
 					"Nothing urgent: no T&SL / RM frame is above or forecast above FC+Inven, and no recent spending spike.")).append('\n');
 		} else {
 			sb.append(t(lang, "**" + points.size() + " điểm cần chú ý** (xếp theo mức độ; " + flagged.size() + "/" + rows.size()
-							+ " khung dự báo vượt FC+Inven):",
+							+ " khung dự báo vượt FC+Inven" + already + "):",
 					"**" + points.size() + " point(s) to watch** (by severity; " + flagged.size() + "/" + rows.size()
-							+ " frames forecast above FC+Inven):")).append('\n');
+							+ " frames forecast above FC+Inven" + already + "):")).append('\n');
 			int i = 0;
 			for (String p : points) {
 				sb.append(++i).append(". ").append(p).append('\n');
@@ -1165,7 +1167,8 @@ public class CostMonitoringManagerAnswers {
 		}
 
 		List<Row> fast = list.stream().filter(r -> CostMonitoringAnswerGuide.positive(CmText.r1(r.a().excessVsPace()))).toList();
-		List<Row> forecastOver = list.stream().filter(r -> r.a().estimateWillExceed()).toList();
+		List<Row> forecastOver = list.stream().filter(CostMonitoringManagerAnswers::isFlagged).toList();
+		String already = alreadyPart(forecastOver, lang);
 		boolean single = list.size() == 1;
 
 		StringBuilder sb = new StringBuilder();
@@ -1174,14 +1177,14 @@ public class CostMonitoringManagerAnswers {
 					.append(single ? "**" + list.get(0).name() + "**" : fast.size() + "/" + list.size() + t(lang, " khung", " frames"));
 			sb.append(forecastOver.isEmpty()
 					? t(lang, ", nhưng dự báo cuối tháng vẫn trong FC+Inven.", ", but the month-end forecast is still within FC+Inven.")
-					: t(lang, "; " + forecastOver.size() + " khung dự báo cuối tháng vượt FC+Inven.",
-					"; " + forecastOver.size() + " frame(s) forecast above FC+Inven at month-end."));
+					: t(lang, "; " + forecastOver.size() + " khung dự báo cuối tháng vượt FC+Inven" + already + ".",
+					"; " + forecastOver.size() + " frame(s) forecast above FC+Inven at month-end" + already + "."));
 		} else {
 			sb.append(t(lang, "**Chưa thấy chi quá tay:** ", "**No overspending yet:** "))
 					.append(t(lang, "chi chưa vượt tiến độ", "spending is not ahead of pace"))
 					.append(forecastOver.isEmpty() ? t(lang, " và dự báo cuối tháng trong FC+Inven.", " and the month-end forecast is within FC+Inven.")
-							: t(lang, ", nhưng " + forecastOver.size() + " khung dự báo cuối tháng vượt FC+Inven.",
-							", but " + forecastOver.size() + " frame(s) are forecast above FC+Inven."));
+							: t(lang, ", nhưng " + forecastOver.size() + " khung dự báo cuối tháng vượt FC+Inven" + already + ".",
+							", but " + forecastOver.size() + " frame(s) are forecast above FC+Inven" + already + "."));
 		}
 		sb.append("\n\n");
 
@@ -1307,9 +1310,10 @@ public class CostMonitoringManagerAnswers {
 		}
 
 		List<Row> prevOver =prev.values().stream().filter(r -> CostMonitoringAssessment.exceeds(r.a().act(), r.a().fluct())).toList();
-		List<Row> curOver = cur.stream().filter(r -> r.a().estimateWillExceed()).toList();
+		List<Row> curOver = cur.stream().filter(CostMonitoringManagerAnswers::isFlagged).toList();
 		double prevGap = sumR1(prevOver, r -> CmText.subR1(r.a().act(), r.a().fluct()));
-		double curGap = sumR1(curOver, r -> r.a().estimateOver());
+		double curGap = sumR1(curOver.stream().filter(r -> CostMonitoringAnswerGuide.positive(r.a().estimateOver())).toList(),
+				r -> r.a().estimateOver());
 
 		// Số khung vượt và tổng phần vượt phải cùng chiều mới kết luận đỡ / tệ hơn; ngược chiều -> nói rõ "chưa đỡ hơn"
 		int countCmp = Integer.compare(curOver.size(), prevOver.size());
@@ -1332,10 +1336,10 @@ public class CostMonitoringManagerAnswers {
 
 		StringBuilder sb = new StringBuilder(verdict).append(": ")
 				.append(t(lang, "tháng trước (" + previous.month() + ") " + prevOver.size() + "/" + prev.size() + " khung vượt FC+Inven, tổng "
-								+ CmText.signedK(prevGap) + "; tháng này dự báo " + curOver.size() + "/" + cur.size() + " khung vượt, tổng "
+								+ CmText.signedK(prevGap) + "; tháng này dự báo " + curOver.size() + "/" + cur.size() + " khung vượt" + alreadyPart(curOver, lang) + ", tổng "
 								+ CmText.signedK(curGap) + ".",
 						"last month (" + previous.month() + ") " + prevOver.size() + "/" + prev.size() + " frames above FC+Inven, total "
-								+ CmText.signedK(prevGap) + "; this month " + curOver.size() + "/" + cur.size() + " forecast above, total "
+								+ CmText.signedK(prevGap) + "; this month " + curOver.size() + "/" + cur.size() + " forecast above" + alreadyPart(curOver, lang) + ", total "
 								+ CmText.signedK(curGap) + "."))
 				.append("\n\n");
 
@@ -1661,7 +1665,10 @@ public class CostMonitoringManagerAnswers {
 						+ (over.isEmpty() ? "" : " (" + String.join(", ", over.stream()
 						.sorted(Comparator.comparing((Row r) -> CmText.r1(r.a().monthResultGap()),
 								Comparator.nullsLast(Comparator.reverseOrder())))
-						.map(r -> r.name() + " " + CmText.signedK(r.a().monthResultGap())).toList()) + ")"));
+						.map(r -> r.name() + " " + CmText.signedK(r.a().monthResultGap())).toList()) + ")")
+						// Tháng chưa nạp OT: nói rõ, không bỏ qua im lặng
+						+ (frames.stream().anyMatch(fr -> "OT".equals(fr.cost())) && rows.stream().noneMatch(r -> "OT".equals(r.cost()))
+						? t(lang, "; OT chưa có dữ liệu", "; no OT data") : ""));
 			}
 		}
 
@@ -1837,7 +1844,12 @@ public class CostMonitoringManagerAnswers {
 	}
 
 	private static boolean isFlagged(Row r) {
-		return r.a().alreadyOver() || r.a().estimateWillExceed();
+		return r.a().overOrWillExceed();
+	}
+
+	// ", trong đó 1 khung đã vượt thực tế (PRESS OT)"; không có -> ""
+	private static String alreadyPart(List<Row> rows, String lang) {
+		return CmText.alreadyPart(rows.stream().filter(r -> r.a().alreadyOver()).map(Row::name).toList(), lang);
 	}
 
 	// Đã vượt / dự báo vượt Fluct, sắp theo K$ dự báo vượt giảm dần
@@ -1879,7 +1891,7 @@ public class CostMonitoringManagerAnswers {
 
 	private static String conclusionSentence(List<Row> rows, List<Row> flagged, String lang) {
 
-		long already = rows.stream().filter(r -> r.a().alreadyOver()).count();
+		String already = alreadyPart(rows, lang);
 		String costs = costsLabel(rows);
 
 		if (flagged.isEmpty()) {
@@ -1895,9 +1907,9 @@ public class CostMonitoringManagerAnswers {
 						+ CmText.signedK(total) + ")",
 				"**" + flagged.size() + "/" + rows.size() + "** " + costs + " frames are forecast above FC+Inven at month-end (total excess "
 						+ CmText.signedK(total) + ")")
-				+ (already == 0
+				+ (already.isEmpty()
 				? t(lang, "; chưa khung nào vượt thực tế.", "; none is above FC+Inven in actual spending yet.")
-				: t(lang, "; " + already + " khung đã vượt thực tế.", "; " + already + " already above FC+Inven."))
+				: already + ".")
 				+ nearlyNote(rows, lang);
 	}
 

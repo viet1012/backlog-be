@@ -32,6 +32,7 @@ import static com.example.backlogbe.assistant.screens.costmonitoring.CmText.t;
 //     (a) Dự báo vượt Fluct (WILL_EXCEED, chưa vượt thực tế), (a2) dự báo vượt FC nhưng trong Fluct,
 //     (b) Đã vượt thực tế (OVER), (r) chỉ vượt theo tốc độ chi hiện tại (tham khảo) – khung trái chiều không thuộc (a)/(b)
 //     mọi nhóm rỗng -> 1 dòng khẳng định.
+//     Số khung "dự báo vượt" ở câu mở đầu = (a) + (b): CostMonitoringAssessment.overOrWillExceed.
 //   FORECAST_ALL "cứ chi như vậy": nhóm theo projected (như trước), ghi rõ "theo tốc độ chi hiện tại".
 //   RANKING: xếp hạng theo % Fluct dự báo chính + khung vượt nhiều nhất theo K$ + (b).
 //     Hỏi vật tư / máy / cost center / Category -> vẫn cho gọi tool.
@@ -151,7 +152,13 @@ public class CostMonitoringAnswerGuide {
 
 	public AnswerGuide guide(String question, Map<String, String> params, String lang) {
 
-		AnswerGuide g = guideCurrent(question, params, lang);
+		// Câu mở mà từ khóa trùng template hẹp hơn (openKind): luôn qua LLM
+		String open = openKind(CostMonitoringIntentClassifier.fold(question));
+		if (open != null) {
+			return AnswerGuide.matchOnly(open, "open=" + open + "; template=no");
+		}
+
+		AnswerGuide g = withDataGap(guideCurrent(question, params, lang), question, params, lang);
 
 		if (g == null || !g.hasDirectAnswer() || !FUTURE_MONTHS.matcher(CostMonitoringIntentClassifier.fold(question)).find()) {
 			return g;
@@ -165,6 +172,153 @@ public class CostMonitoringAnswerGuide {
 
 		return new AnswerGuide(g.conclusion(), g.toolsSufficient(), g.intent(), g.directAnswer() + "\n\n" + note,
 				g.suggestions(), g.intentMatch() + "; futureNote=yes");
+	}
+
+	// Eval câu mở 2026-12-23: 3 câu bị template bắt nhầm vì trùng từ khóa, trả đúng số nhưng không trả lời điều được hỏi:
+	//   "Nếu X ngừng dùng vật tư tốn nhất thì còn vượt không?"        -> top_item (chỉ liệt kê vật tư)
+	//   "X đã vượt rồi, các ngày còn lại nên xử lý thế nào?"          -> already_over (chỉ xác nhận đã vượt)
+	//   "Các bộ phận dự báo vượt có chung một nguyên nhân không?"     -> total_forecast (chỉ cộng dự báo)
+	static final String OPEN_STOP_ITEM = "open_stop_item";
+	static final String OPEN_OVER_ACTION = "open_over_action";
+	static final String OPEN_COMMON_CAUSE = "open_common_cause";
+	// Test câu mở 2026-12-23 (lần 2), cũng bị template / khối kết luận bắt nhầm:
+	//   "Vì sao X không chi đồng nào?"                              -> why_frame (không nói tiền đề đúng hay sai)
+	//   "X vượt là do máy hỏng nhiều đúng không?"                   -> top_detail (liệt kê máy, không trả lời đúng / không)
+	//   "FC bị hạ nên mới vượt phải không?"                         -> khối kết luận ép câu mở đầu, Claude trả rỗng
+	//   "Với sản lượng hiện tại, X chi như vậy có hợp lý không?"    -> frame_value (chỉ đưa số)
+	//   "Số hôm qua chưa đủ thì kết luận còn đáng tin không?"       -> forecast_reliability (không nói số thiếu ảnh hưởng gì)
+	static final String OPEN_NO_SPEND = "open_no_spend";
+	static final String OPEN_CLAIM_CAUSE = "open_claim_cause";
+	static final String OPEN_REASONABLE = "open_reasonable";
+	static final String OPEN_TRUST = "open_trust";
+
+	private static final Pattern OPEN_IF = CostMonitoringQuestion.word("neu|gia su|gia dinh|what if|if|suppose");
+	private static final Pattern OPEN_STOP = CostMonitoringQuestion.word(
+			"ngung|ngung dung|dung dung|khong dung|khong mua|khong xuat|bo (?:han|bot|vat tu|mon|tool)|hoan|stop|stops|stopped|without|postpone");
+	private static final Pattern OPEN_ITEM = CostMonitoringQuestion.word("vat tu|mon|tool|item|items|material|materials");
+	private static final Pattern OPEN_EXCEED = CostMonitoringQuestion.word("vuot|exceed|over");
+	private static final Pattern OPEN_ALREADY = CostMonitoringQuestion.word("da vuot|vuot roi|already over|already exceeded|already above");
+	private static final Pattern OPEN_ACTION = CostMonitoringQuestion.word(
+			"(?:nen|phai|can) (?:lam gi|lam the nao|lam sao|xu ly)|xu ly (?:the nao|ra sao|sao)|lam gi (?:tiep|bay gio)"
+					+ "|what should|what to do|how should|how to handle");
+	private static final Pattern OPEN_SAME_CAUSE = CostMonitoringQuestion.word(
+			"(?:co chung|cung|chung) (?:mot |1 )nguyen nhan|co chung nguyen nhan|cung nguyen nhan"
+					+ "|(?:same|common|shared) (?:root )?cause");
+
+	private static final Pattern OPEN_WHY = CostMonitoringQuestion.word("vi sao|tai sao|sao|why|how come");
+	private static final Pattern OPEN_NOTHING = CostMonitoringQuestion.word(
+			"(?:khong|chua|ko) (?:he )?(?:chi|tieu|xai|ton|mat) (?:(?:mot|1) )?(?:dong|xu|gi)(?: nao)?"
+					+ "|(?:khong|chua|ko) (?:co|phat sinh) chi phi(?: nao)?"
+					+ "|(?:spent|spend|spending) nothing|no spending|not (?:spent|spend|spending) anything|zero spend(?:ing)?");
+	// Hỏi 1 ngày cụ thể -> template "vì sao" theo ngày
+	private static final Pattern OPEN_DAY = CostMonitoringQuestion.word(
+			"hom qua|hom nay|hom kia|ngay|chu nhat|cuoi tuan|thu (?:hai|ba|tu|nam|sau|bay|[2-7])|yesterday|today|sunday|day");
+	// Hỏi xác nhận nguyên nhân: "… do A đúng không / phải không"
+	private static final Pattern OPEN_CONFIRM = Pattern.compile(
+			"(?<![\\p{L}\\p{N}_])(?:(?:dung|phai) (?:khong|ko|k|hong)|right|correct|isn't it)\\s*\\??$");
+	private static final Pattern OPEN_BECAUSE = CostMonitoringQuestion.word("do|vi|tai|boi|nen|because|due to|caused by");
+	private static final Pattern OPEN_RISE = CostMonitoringQuestion.word(
+			"vuot|tang|chi nhieu|exceed|exceeds|exceeded|exceeding|over|increase|increased");
+	// Sản lượng / doanh số: đã có template "không có dữ liệu" (CostMonitoringManagerAnswers.PRODUCTION)
+	private static final Pattern OPEN_PRODUCTION = CostMonitoringQuestion.word(
+			"san luong|san xuat|production|output|volume|doanh so|doanh thu|sales");
+	// "bất hợp lý" = hỏi vật tư bất thường (CostMonitoringItemAnswers)
+	private static final Pattern OPEN_SENSIBLE = CostMonitoringQuestion.word("(?<!bat )hop ly|reasonable|justified");
+	private static final Pattern OPEN_INCOMPLETE = CostMonitoringQuestion.word(
+			"chua du|chua day du|khong du|thieu so|thieu du lieu|con thieu|chua cap nhat|incomplete|not complete|missing");
+	private static final Pattern OPEN_RELIABLE = CostMonitoringQuestion.word(
+			"dang tin|tin cay|tin duoc|con dung|chinh xac|reliable|trust|trusted|trustworthy|still valid");
+
+	// f: câu hỏi đã fold; null = không phải các câu trên
+	static String openKind(String f) {
+
+		if (OPEN_IF.matcher(f).find() && OPEN_STOP.matcher(f).find() && OPEN_ITEM.matcher(f).find()
+				&& OPEN_EXCEED.matcher(f).find()) {
+			return OPEN_STOP_ITEM;
+		}
+		if (OPEN_ALREADY.matcher(f).find() && OPEN_ACTION.matcher(f).find()) {
+			return OPEN_OVER_ACTION;
+		}
+		if (OPEN_SAME_CAUSE.matcher(f).find()) {
+			return OPEN_COMMON_CAUSE;
+		}
+		if (OPEN_WHY.matcher(f).find() && OPEN_NOTHING.matcher(f).find() && !OPEN_DAY.matcher(f).find()) {
+			return OPEN_NO_SPEND;
+		}
+		if (OPEN_SENSIBLE.matcher(f).find()) {
+			return OPEN_REASONABLE;
+		}
+		if (OPEN_INCOMPLETE.matcher(f).find() && OPEN_RELIABLE.matcher(f).find()) {
+			return OPEN_TRUST;
+		}
+		return OPEN_CONFIRM.matcher(f).find() && OPEN_BECAUSE.matcher(f).find() && OPEN_RISE.matcher(f).find()
+				&& !OPEN_PRODUCTION.matcher(f).find() ? OPEN_CLAIM_CAUSE : null;
+	}
+
+	// Template có Actual lũy kế / dự báo của tháng đang xem -> thêm "Lưu ý" khi số hôm qua có thể chưa đủ (CostMonitoringDataGap).
+	// So theo phần đầu intent (trước "_current_rate", "_premise"…). Không gồm: target, vật tư, khái niệm, từ chối, tháng khác.
+	private static final java.util.Set<String> GAP_INTENTS = java.util.Set.of(
+			"overview", "ranking", "forecast_one", "forecast_all", "compare", "why",
+			"overview_current_rate", "ranking_current_rate", "forecast_one_current_rate", "forecast_all_current_rate",
+			"compare_current_rate", "why_premise",
+			CostMonitoringManagerAnswers.FACTORY_PREV, CostMonitoringManagerAnswers.WHAT_IF, CostMonitoringManagerAnswers.RELIABILITY,
+			CostMonitoringManagerAnswers.SAVING, CostMonitoringManagerAnswers.TOTAL, CostMonitoringManagerAnswers.DIV_RANK,
+			CostMonitoringManagerAnswers.REPORT_LIST, CostMonitoringManagerAnswers.ATTENTION, CostMonitoringManagerAnswers.SHORT,
+			CostMonitoringManagerAnswers.SUMMARY, CostMonitoringManagerAnswers.DIV_SPEND, CostMonitoringManagerAnswers.SPEND_CHECK,
+			CostMonitoringManagerAnswers.RED_FRAMES, CostMonitoringManagerAnswers.STATUS_PREV,
+			CostMonitoringLookupAnswers.ANOMALY_TODAY, CostMonitoringLookupAnswers.ALREADY_OVER,
+			CostMonitoringLookupAnswers.WHEN_EXCEED, CostMonitoringLookupAnswers.WHEN_EXCEED_FC, CostMonitoringLookupAnswers.WHEN_EXCEED_PL,
+			CostMonitoringLookupAnswers.REMAINING_BUDGET, CostMonitoringLookupAnswers.AT_DAILY_TARGET,
+			CostMonitoringLookupAnswers.FORECAST_BASES, CostMonitoringLookupAnswers.PREV_MONTH, CostMonitoringLookupAnswers.TREND,
+			CostMonitoringLookupAnswers.WEEK_SPEND, CostMonitoringLookupAnswers.WEEK_COMPARE, CostMonitoringLookupAnswers.BP_COMPARE,
+			CostMonitoringLookupAnswers.FRAME_STATUS, CostMonitoringLookupAnswers.WHY_FRAME, CostMonitoringLookupAnswers.DATA_UPDATE);
+	// Hỏi thẳng hôm qua: kèm cả câu chi trong ngày / vật tư của ngày
+	private static final java.util.Set<String> GAP_YESTERDAY_INTENTS = java.util.Set.of(
+			CostMonitoringLookupAnswers.DAY_SPEND, CostMonitoringLookupAnswers.WHY_DAY, CostMonitoringLookupAnswers.DAY_COMPARE,
+			CostMonitoringLookupAnswers.TOP_DETAIL, CostMonitoringLookupAnswers.TOP_ITEM, CostMonitoringItemAnswers.MOST_ISSUED);
+	private static final Pattern YESTERDAY_REF = CostMonitoringQuestion.word("hom qua|yesterday");
+	private static final Pattern ACTUAL_REF = CostMonitoringQuestion.word("actual|chi|da chi|spent|spend|spending");
+
+	private AnswerGuide withDataGap(AnswerGuide g, String question, Map<String, String> params, String lang) {
+
+		if (g == null || !g.hasDirectAnswer() || g.intent() == null) {
+			return g;
+		}
+
+		String match = g.intentMatch() == null ? "" : g.intentMatch();
+		if (match.contains("otherMonth=") || match.contains("previousMonth=")) {
+			return g;
+		}
+
+		String f = CostMonitoringIntentClassifier.fold(question);
+		List<String> intents = List.of(g.intent().split("\\+"));
+		boolean relevant = intents.stream().anyMatch(GAP_INTENTS::contains)
+				|| (YESTERDAY_REF.matcher(f).find() && intents.stream().anyMatch(GAP_YESTERDAY_INTENTS::contains))
+				|| (intents.contains(CostMonitoringLookupAnswers.FRAME_VALUE) && ACTUAL_REF.matcher(f).find());
+
+		if (!relevant) {
+			return g;
+		}
+
+		try {
+			Map<String, String> safe = params != null ? params : Map.of();
+			CostMonitoringDataGap gap = CostMonitoringDataGap.of(loader.load(safe));
+			CostMonitoringFocus frame = CostMonitoringQuestion.frame(question, safe);
+			List<String> costs = frame != null ? List.of(frame.cost())
+					: CostMonitoringQuestion.costs(CostMonitoringQuestion.normalize(question));
+
+			// Chỉ hỏi loại chi phí không bị thiếu số (vd OT) -> không cảnh báo
+			if (gap == null || (!costs.isEmpty() && costs.stream().allMatch(c -> gap.state(c) == null))) {
+				return g;
+			}
+
+			return new AnswerGuide(g.conclusion(), g.toolsSufficient(), g.intent(),
+					g.directAnswer() + "\n\n" + t(lang, "**Lưu ý:** ", "**Note:** ") + gap.text(lang),
+					g.suggestions(), match + "; dataGap=" + gap.day());
+		} catch (RuntimeException e) {
+			log.warn("Assistant data gap check failed error={}", e.getClass().getSimpleName());
+			return g;
+		}
 	}
 
 	// Chi phí có trong file "Daily Cost monitoring" nhưng không có trên màn hình (2026-11-18). Câu hỏi không nêu OT / T&SL / RM
@@ -643,7 +797,7 @@ public class CostMonitoringAnswerGuide {
 			case COMPARE -> {
 				AnswerGuide direct = detail ? null : compareTemplate(plan, folded, params, lang, intent, match);
 				yield direct != null ? direct
-						: new AnswerGuide(compareConclusion(plan, params, lang, detail), !detail, intent, null, List.of(), match);
+						: new AnswerGuide(compareConclusion(plan, params, lang, detail, OPEN_WHY.matcher(folded).find()), !detail, intent, null, List.of(), match);
 			}
 			// Nguyên nhân: khối sự kiện + chỉ thị; vẫn cho gọi tool (có thể cần get_top_items / get_daily_series)
 			case WHY -> {
@@ -804,7 +958,8 @@ public class CostMonitoringAnswerGuide {
 	// =========================================================
 
 	// detail = true: hỏi vật tư / Category / máy / cost center của các khung -> chỉ thị so danh sách top, không so dự báo
-	private String compareConclusion(Plan plan, Map<String, String> params, String lang, boolean detail) {
+	// why = true (cùng detail): "vì sao A và B chi khác nhau, vật tư khác ra sao" -> trả lời mức chi khác nhau trước, rồi vật tư
+	private String compareConclusion(Plan plan, Map<String, String> params, String lang, boolean detail, boolean why) {
 
 		CostMonitoringSnapshot snapshot = loader.load(params);
 		boolean closed = snapshot.monthClosed();
@@ -831,6 +986,22 @@ public class CostMonitoringAnswerGuide {
 
 		for (Frame f : frames) {
 			sb.append("- ").append(f.name()).append(": ").append(compareLine(f.a(), closed, lang)).append('\n');
+		}
+
+		// Test câu mở 2026-12-23: chỉ so vật tư, không trả lời vì sao mức chi khác nhau
+		if (detail && why) {
+			return sb.append(t(lang,
+					"Chỉ thị: câu hỏi VÌ SAO các khung chi khác nhau. Gọi get_top_items cho TỪNG khung trên (OT không có). Thứ tự: (1) câu "
+							+ "đầu trả lời thẳng vì sao mức chi khác nhau, dùng số ở trên: quy mô FC+Inven, % đã dùng so với tiến độ, "
+							+ "dự báo; (2) mỗi khung tiền tập trung vào đâu (mục lớn nhất, K$, % của Actual); (3) vật tư khác nhau ra "
+							+ "sao: mục có ở cả hai, mục chỉ có ở một khung (trong top N). Không kết luận khung nào tốt hơn; không suy "
+							+ "đoán lý do không có số.",
+					"Instruction: the question asks WHY the frames spend differently. Call get_top_items for EACH frame above (not OT). "
+							+ "Order: (1) first sentence answers why the spending level differs, using the numbers above: FC+Inven size, "
+							+ "% used vs pace, forecast; (2) where each frame's money is concentrated (largest entry, K$, % of Actual); "
+							+ "(3) how the items differ: entries in both, entries in only one (within top N). Do not conclude which "
+							+ "frame is better; do not guess causes without numbers."))
+					.toString().trim();
 		}
 
 		// Test 2026-12-16: hỏi so sánh vật tư nhưng câu trả lời mở đầu bằng "khung tốt hơn" và lấy vật tư của 1 ngày
@@ -1320,14 +1491,30 @@ public class CostMonitoringAnswerGuide {
 					"(2) say the total is unchanged and name the largest rising and falling entries; "));
 		}
 
-		sb.append(t(lang, "cuối cùng tối đa 1 câu về dự báo tháng này. Người dùng nêu sẵn 1 nguyên nhân (vd lương, sản lượng) mà "
-						+ "không có dữ liệu thì nói rõ không có, không xác nhận cũng không bác bỏ. Đã đủ số so sánh, không cần gọi "
-						+ "compare_previous_month.",
-				"finally at most 1 sentence on this month's forecast. If the user suggests a cause (e.g. wages, output) with no data, "
-						+ "say so; neither confirm nor deny. The comparison numbers are complete; no need to call "
+		sb.append(t(lang, "cuối cùng tối đa 1 câu về dự báo tháng này. Câu đầu luôn có tên khung. ",
+				"finally at most 1 sentence on this month's forecast. The first sentence always names the frame. "));
+
+		// Nguyên nhân người dùng nêu sẵn: khoản không thuộc loại chi phí này -> trả lời "Không" (eval 2026-12-22 #125:
+		// "có phải do tăng lương không" về T&SL -> "không thể xác nhận hay bác bỏ")
+		if (!"OT".equals(cost)) {
+			sb.append(t(lang, "Người dùng hỏi có phải do 1 khoản KHÔNG nằm trong " + cost + " (lương, tăng ca, sửa chữa…): mở đầu \"Không, vì "
+							+ cost + " chỉ gồm " + costScope(cost, lang) + "\", rồi nêu chênh cùng kỳ và nguyên nhân có số. ",
+					"If the user asks whether it is due to something NOT included in " + cost + " (wages, overtime, repairs…): open with \"No, "
+							+ cost + " only covers " + costScope(cost, lang) + "\", then the same-period change and the causes with numbers. "));
+		}
+		sb.append(t(lang, "Nguyên nhân có thể ảnh hưởng nhưng không có dữ liệu (vd sản lượng"
+						+ ("OT".equals(cost) ? ", đơn giá lương, số người" : "") + "): nói rõ chưa có dữ liệu để kết luận. Đã đủ số so sánh, "
+						+ "không cần gọi compare_previous_month.",
+				"A cause that could matter but has no data (e.g. output" + ("OT".equals(cost) ? ", wage rate, headcount" : "")
+						+ "): say there is no data to conclude. The comparison numbers are complete; no need to call "
 						+ "compare_previous_month."));
 
 		return sb.toString().trim();
+	}
+
+	private static String costScope(String cost, String lang) {
+		return "RM".equals(cost) ? t(lang, "nguyên vật liệu", "raw material")
+				: t(lang, "dụng cụ và vật tư tiêu hao", "tools and consumables");
 	}
 
 	// Lỗi đọc chi tiết -> "" (LLM dùng explain_variance như cũ)
@@ -1376,14 +1563,23 @@ public class CostMonitoringAnswerGuide {
 					.append(t(lang, " + Chi vượt FC (Actual − FC) ", " + Spending above FC (Actual − FC) "))
 					.append(CmText.signedK(CmText.subR1(a.act(), a.fc()))).append('\n');
 		} else if (a.excessVsPace() != null) {
+			String cause = CmText.overCause(a, lang);
+			if (cause != null) {
+				sb.append(t(lang, "- Nguyên nhân phần dự báo vượt FC+Inven ", "- Cause of the forecast excess over FC+Inven "))
+						.append(CmText.signedK(a.estimateOver())).append(": ").append(cause).append('\n');
+			}
 			sb.append(t(lang, "- Chi vượt tiến độ (Actual − FC+Inven × ngày làm việc đã qua / ngày làm việc cả tháng) ",
 							"- Spending ahead of pace (Actual − FC+Inven × working days elapsed / working days in month) "))
 					.append(CmText.signedK(a.excessVsPace()))
 					.append(positive(a.excessVsPace())
-							? t(lang, " (chi nhiều hơn tiến độ – nguyên nhân chính của dự báo vượt)",
-							" (spending faster than pace – main cause of the forecast excess)")
+							? t(lang, " (chi nhiều hơn tiến độ tính theo FC+Inven)", " (spending faster than the FC+Inven pace)")
 							: t(lang, " (chi trong tiến độ)", " (within pace)"))
 					.append('\n');
+			Double vsFcPace = CmText.subR1(a.act(), CostMonitoringAssessment.paceTarget(a.fc(), a.pace()));
+			if (vsFcPace != null) {
+				sb.append(t(lang, "- Chi so với tiến độ FC (chưa tính target bị hạ) ", "- Spending vs FC pace (before the target cut) "))
+						.append(CmText.signedK(vsFcPace)).append('\n');
+			}
 		}
 
 		Double fluctVsFc = CmText.subR1(a.fluct(), a.fc());
@@ -1401,11 +1597,13 @@ public class CostMonitoringAnswerGuide {
 		}
 
 		sb.append(t(lang,
-				"Chỉ thị: nguyên nhân CHỈ lấy từ (1) chi vượt tiến độ / chi vượt FC / target bị hạ ở trên và (2) ngày, vật tư chi "
+				"Chỉ thị: có dòng \"Nguyên nhân phần dự báo vượt\" thì câu đầu nêu đúng nguyên nhân đó, chi vượt tiến độ chỉ là biểu hiện. "
+						+ "Nguyên nhân CHỈ lấy từ (1) chi vượt tiến độ / chi vượt FC / target bị hạ ở trên và (2) ngày, vật tư chi "
 						+ "lớn trong kết quả explain_variance ([3 ngày chi lớn nhất], [Vật tư xuất ngày …], [Khoản lớn bất "
 						+ "thường], vật tư / Category tăng mạnh nhất) kèm số. CẤM nêu Ratio dương / FC+Inven cao hơn FC là nguyên "
 						+ "nhân vượt. Không suy luận về máy, phân bổ, hiệu suất.",
-				"Instruction: causes ONLY from (1) spending ahead of pace / above FC / target cut above and (2) large days and "
+				"Instruction: if there is a \"Cause of the forecast excess\" line, open with exactly that cause; spending ahead of "
+						+ "pace is only a symptom. Causes ONLY from (1) spending ahead of pace / above FC / target cut above and (2) large days and "
 						+ "items in the explain_variance result, with numbers. NEVER cite a positive Ratio / FC+Inven above FC as a "
 						+ "cause. Do not speculate about machines, allocation, efficiency."));
 
@@ -1487,7 +1685,7 @@ public class CostMonitoringAnswerGuide {
 		}
 
 		// 1 khung, tháng đang diễn ra: "đã vượt" đã ghi ngay trong dòng của khung (appendOne)
-		if ((!one || closed) && appendAlreadyOver(sb, frames, closed, lang, false)) {
+		if ((!one || closed) && appendAlreadyOver(sb, frames, closed, currentRate, lang, false)) {
 			groups++;
 		}
 
@@ -1539,10 +1737,10 @@ public class CostMonitoringAnswerGuide {
 		if (!willExceed.isEmpty()) {
 			// md (template): tiêu đề ngắn, không in hoa; cơ sở dự báo (PL / nhịp Fluct) ghi ở dòng cuối
 			appendEstimateGroup(sb, md
-					? t(lang, "Dự báo vượt FC+Inven", "Forecast above FC+Inven")
+					? t(lang, "Dự báo vượt FC+Inven, chưa vượt thực tế", "Forecast above FC+Inven, not over yet")
 					: t(lang,
-					"Dự báo cuối tháng VƯỢT FC+Inven (chính)" + baseLabel(willExceed, lang),
-					"Month-end forecast ABOVE FC+Inven (main)" + baseLabel(willExceed, lang)), willExceed, lang, md);
+					"Dự báo cuối tháng VƯỢT FC+Inven, chưa vượt thực tế (chính)" + baseLabel(willExceed, lang),
+					"Month-end forecast ABOVE FC+Inven, not over yet (main)" + baseLabel(willExceed, lang)), willExceed, lang, md);
 			groups++;
 		}
 
@@ -1595,13 +1793,16 @@ public class CostMonitoringAnswerGuide {
 		}
 	}
 
-	// Câu "cứ chi như vậy" (chung): nhóm theo tốc độ chi hiện tại
+	// Câu "cứ chi như vậy" (chung): nhóm theo tốc độ chi hiện tại. Khung đã vượt thực tế thuộc (b), không lặp ở đây
 	static int appendProjectedGroups(StringBuilder sb, List<Frame> frames, String lang, boolean md) {
 
 		List<Frame> overFluct = new ArrayList<>();
 		List<Frame> overFcOnly = new ArrayList<>();
 
 		for (Frame f : frames) {
+			if (f.a().alreadyOver()) {
+				continue;
+			}
 			if (positive(f.a().projectedOver())) {
 				overFluct.add(f);
 			} else if (positive(f.a().projectedOverFc())) {
@@ -1613,10 +1814,11 @@ public class CostMonitoringAnswerGuide {
 
 		if (!overFluct.isEmpty()) {
 			appendProjectedGroup(sb, md
-					? t(lang, "Dự báo vượt FC+Inven (theo tốc độ hiện tại)", "Projected above FC+Inven (current rate)")
+					? t(lang, "Dự báo vượt FC+Inven theo tốc độ hiện tại, chưa vượt thực tế",
+					"Projected above FC+Inven at the current rate, not over yet")
 					: t(lang,
-					"Theo tốc độ chi hiện tại, dự báo cuối tháng VƯỢT FC+Inven",
-					"At current spending rate, month-end projection ABOVE FC+Inven"), overFluct, lang, md);
+					"Theo tốc độ chi hiện tại, dự báo cuối tháng VƯỢT FC+Inven, chưa vượt thực tế",
+					"At current spending rate, month-end projection ABOVE FC+Inven, not over yet"), overFluct, lang, md);
 			groups++;
 		}
 
@@ -1726,7 +1928,9 @@ public class CostMonitoringAnswerGuide {
 	}
 
 	// (b) khung Actual đã vượt Fluct (tháng đã kết thúc: kết quả tháng vượt Fluct). false = không có (không ghi)
-	static boolean appendAlreadyOver(StringBuilder sb, List<Frame> frames, boolean closed, String lang, boolean md) {
+	// currentRate: dự báo của khung ghi theo tốc độ chi hiện tại (câu "cứ chi như vậy"), không phải theo PL
+	static boolean appendAlreadyOver(StringBuilder sb, List<Frame> frames, boolean closed, boolean currentRate, String lang,
+									 boolean md) {
 
 		List<Frame> over = frames.stream().filter(f -> f.a().alreadyOver()).toList();
 
@@ -1743,8 +1947,9 @@ public class CostMonitoringAnswerGuide {
 		for (Frame f : over) {
 			sb.append("- ").append(f.name()).append(": Actual ").append(CmText.k1(f.a().act()))
 					.append("; ").append(CmText.versus("FC+Inven", CmText.subR1(f.a().act(), f.a().fluct()), null, lang));
-			if (!closed && f.a().estimateEom() != null) {
-				sb.append(t(lang, "; dự báo ", "; forecast ")).append(CmText.estimateBrief(f.a(), lang));
+			if (!closed && (currentRate ? f.a().projectedEom() : f.a().estimateEom()) != null) {
+				sb.append(t(lang, "; dự báo ", "; forecast "))
+						.append(currentRate ? CmText.projectedBrief(f.a(), lang) : CmText.estimateBrief(f.a(), lang));
 			}
 			sb.append('\n');
 		}
@@ -1846,7 +2051,8 @@ public class CostMonitoringAnswerGuide {
 		return sb.append('\n').toString();
 	}
 
-	// Câu mở đầu cố định theo số khung (code đếm), vd "Có 4 khung dự báo vượt Fluct (theo PL):"
+	// Câu mở đầu cố định theo số khung (code đếm), vd
+	// "Có 8/9 khung dự báo vượt FC+Inven (theo PL), trong đó 1 khung đã vượt thực tế (PRESS OT); 1 khung dự báo vượt FC nhưng trong FC+Inven:"
 	static String openingSentence(List<Frame> frames, boolean closed, boolean currentRate, String lang) {
 
 		if (closed) {
@@ -1857,24 +2063,17 @@ public class CostMonitoringAnswerGuide {
 					: t(lang, "Tháng đã kết thúc, mọi khung trong FC+Inven.", "Month closed, all frames within FC+Inven.");
 		}
 
-		long forecastOver;
-		long overFcOnly;
-		long already = frames.stream().filter(f -> f.a().alreadyOver()).count();
-		long nearly = frames.stream().filter(f -> f.a().nearlyUsedUp()).count();
+		// Khung đã vượt thực tế là một phần của "dự báo vượt" (overOrWillExceed), không đếm thành nhóm riêng
+		// (eval 2026-12-22 #7: "7 khung dự báo vượt, 1 khung đã vượt" làm Claude ghi "7 khung, trong đó 1 đã vượt"; câu
+		// "hôm nay có gì bất thường" lại ghi 8/9)
+		List<Frame> forecastOver = frames.stream().filter(f -> isForecastOver(f, currentRate)).toList();
+		long overFcOnly = frames.stream().filter(f -> !isForecastOver(f, currentRate)
+				&& (currentRate ? positive(f.a().projectedOverFc())
+				: CostMonitoringAssessment.WITHIN.equals(f.a().mainStatus()) && positive(f.a().estimateOverFc()))).count();
+		List<String> already = frames.stream().filter(f -> f.a().alreadyOver()).map(Frame::name).toList();
+		List<String> nearly = frames.stream().filter(f -> f.a().nearlyUsedUp()).map(Frame::name).toList();
 
-		if (currentRate) {
-			forecastOver = frames.stream().filter(f -> positive(f.a().projectedOver())).count();
-			overFcOnly = frames.stream()
-					.filter(f -> !positive(f.a().projectedOver()) && positive(f.a().projectedOverFc())).count();
-		} else {
-			forecastOver = frames.stream()
-					.filter(f -> CostMonitoringAssessment.WILL_EXCEED.equals(f.a().mainStatus())).count();
-			overFcOnly = frames.stream()
-					.filter(f -> CostMonitoringAssessment.WITHIN.equals(f.a().mainStatus())
-							&& positive(f.a().estimateOverFc())).count();
-		}
-
-		if (forecastOver == 0 && overFcOnly == 0 && already == 0 && nearly == 0) {
+		if (forecastOver.isEmpty() && overFcOnly == 0 && nearly.isEmpty()) {
 			return currentRate
 					? t(lang, "Theo tốc độ chi hiện tại, không khung nào dự báo cuối tháng vượt FC+Inven hay FC.",
 					"At the current spending rate, no frame is projected above FC+Inven or FC at month-end.")
@@ -1884,26 +2083,32 @@ public class CostMonitoringAnswerGuide {
 
 		List<String> parts = new ArrayList<>();
 
-		if (forecastOver > 0) {
-			parts.add(currentRate
-					? t(lang, forecastOver + " khung dự báo vượt FC+Inven theo tốc độ chi hiện tại",
-					forecastOver + " frame(s) projected above FC+Inven at the current spending rate")
-					: t(lang, forecastOver + " khung dự báo vượt FC+Inven", forecastOver + " frame(s) forecast above FC+Inven")
-					+ baseLabel(frames, lang));
+		if (!forecastOver.isEmpty()) {
+			// Mẫu số: khung có dự báo (thiếu Actual / FC+Inven thì không tính)
+			long total = frames.stream().filter(f -> isForecastOver(f, currentRate)
+					|| (currentRate ? f.a().projectedEom() : f.a().estimateEom()) != null).count();
+			parts.add(t(lang, "Có ", "There are ") + CmText.forecastOverCount(forecastOver.size(), (int) total, already,
+					currentRate ? t(lang, " theo tốc độ chi hiện tại", " at the current spending rate") : baseLabel(frames, lang), lang));
 		}
 		if (overFcOnly > 0) {
-			parts.add(t(lang, overFcOnly + " khung dự báo vượt FC nhưng trong FC+Inven",
+			parts.add((parts.isEmpty() ? t(lang, "Có ", "There are ") : "")
+					+ t(lang, overFcOnly + " khung dự báo vượt FC nhưng trong FC+Inven",
 					overFcOnly + " frame(s) forecast above FC but within FC+Inven"));
 		}
-		// Cả câu "cứ chi như vậy": khung đã vượt thực tế vẫn được liệt kê (appendAlreadyOver) -> đếm luôn
-		if (already > 0) {
-			parts.add(t(lang, already + " khung đã vượt FC+Inven thực tế", already + " frame(s) already above FC+Inven"));
-		}
-		if (nearly > 0) {
-			parts.add(t(lang, nearly + " khung đã dùng gần hết FC+Inven", nearly + " frame(s) with FC+Inven nearly used up"));
+		// Gần hết FC+Inven: nêu tên, không nêu số khung (khung này thường đã nằm trong số dự báo vượt ở trên)
+		if (!nearly.isEmpty()) {
+			if (parts.isEmpty()) {
+				parts.add(t(lang, "Chưa khung nào dự báo vượt FC+Inven", "No frame is forecast above FC+Inven"));
+			}
+			parts.add(t(lang, "gần hết FC+Inven (chưa vượt): ", "FC+Inven nearly used up (not over yet): ") + String.join(", ", nearly));
 		}
 
-		return t(lang, "Có ", "There are ") + String.join(", ", parts) + ":";
+		return String.join("; ", parts) + ":";
+	}
+
+	// Khung tính vào "N khung dự báo vượt FC+Inven" (gồm khung đã vượt thực tế); currentRate: theo tốc độ chi hiện tại
+	private static boolean isForecastOver(Frame f, boolean currentRate) {
+		return currentRate ? f.a().alreadyOver() || positive(f.a().projectedOver()) : f.a().overOrWillExceed();
 	}
 
 	// " (theo PL)" nếu mọi khung có dự báo theo PL; " (theo FC, chưa có PL)" nếu mọi khung theo FC;

@@ -32,7 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.NavigableMap;
 import java.util.function.Consumer;
 
 // =========================================================
@@ -44,12 +44,12 @@ import java.util.function.Consumer;
 // Tái dùng:
 //   KPI / daily   : CostMonitoringService.getChart (sp_CostMonitoringChart) qua CostMonitoringSnapshotLoader,
 //                   kết luận qua CostMonitoringAssessment (cùng cách tính với trợ lý AI).
-//   Ratio         : CostWorkingDateRepository (F2_Working_Date.Adj_Ratio_PR / _MO / _GU).
+//   Ratio         : CostMonitoringSnapshot.ratios, đọc cùng lúc với chart (F2_Working_Date.Adj_Ratio_PR / _MO / _GU).
 //   Transactions  : CostTopItemsRepository (cùng bộ lọc fn_CostActualDaily trên CostTool / CostRm,
 //                   chỉ cost center trực tiếp của bộ phận).
 //
 // Daily: daily = Act MTD hôm nay − Act MTD hôm trước trên số làm tròn 1 chữ số
-//   -> Σ daily = kpi.actMtd đúng tuyệt đối (giống get_daily_series của trợ lý).
+//   -> Σ daily = kpi.actMtd đúng tuyệt đối (get_daily_series của trợ lý trừ trên số gốc, 2 chữ số).
 // OT: chưa có actual -> KPI chỉ có FC / Fluct / Ratio; daily, transactions rỗng.
 //
 // /detail/transactions và /detail/transactions/export: chỉ đọc CostTool / CostRm theo khoảng ngày
@@ -122,9 +122,8 @@ public class CostMonitoringDetailService {
 		int actDay = chart != null ? snapshot.lastActualDay(chart) : 0;
 		LocalDate asOf = actDay > 0 ? ym.atDay(actDay) : null;
 
-		stepStart = System.nanoTime();
-		TreeMap<LocalDate, DailyRatio> ratios = loadRatios(snapshot);
-		logStep("loadRatios", stepStart);
+		// Đọc cùng lúc với chart; đọc lỗi -> rỗng (KPI / daily vẫn trả, ratio null)
+		NavigableMap<LocalDate, DailyRatio> ratios = snapshot.ratiosOrEmpty();
 
 		CostMonitoringAssessment assessment = chart != null ? CostMonitoringAssessment.of(snapshot, chart) : null;
 
@@ -176,7 +175,7 @@ public class CostMonitoringDetailService {
 			CostMonitoringAssessment a,
 			String div,
 			int workDaysElapsed,
-			TreeMap<LocalDate, DailyRatio> ratios
+			NavigableMap<LocalDate, DailyRatio> ratios
 	) {
 
 		Double ratioPct = latestRatioPct(ratios, div);
@@ -238,7 +237,7 @@ public class CostMonitoringDetailService {
 			CostChartDto chart,
 			LocalDate asOf,
 			String div,
-			TreeMap<LocalDate, DailyRatio> ratios
+			NavigableMap<LocalDate, DailyRatio> ratios
 	) {
 
 		if (chart == null || asOf == null) {
@@ -898,26 +897,8 @@ public class CostMonitoringDetailService {
 		}
 	}
 
-	// Ngày 1 -> min(cuối tháng, hôm qua); lỗi đọc -> rỗng (KPI / daily vẫn trả, ratio null)
-	private TreeMap<LocalDate, DailyRatio> loadRatios(CostMonitoringSnapshot snapshot) {
-
-		LocalDate from = snapshot.month().atDay(1);
-		LocalDate until = RatioTrendTool.lastRatioDay(snapshot);
-
-		if (until.isBefore(from)) {
-			return new TreeMap<>();
-		}
-
-		try {
-			return workingDateRepository.findRatios(from, until);
-		} catch (RuntimeException e) {
-			log.warn("cost-monitoring detail: cannot load ratios error={}", e.getClass().getSimpleName());
-			return new TreeMap<>();
-		}
-	}
-
 	// Ratio khác null mới nhất của bộ phận, %
-	private static Double latestRatioPct(TreeMap<LocalDate, DailyRatio> ratios, String div) {
+	private static Double latestRatioPct(NavigableMap<LocalDate, DailyRatio> ratios, String div) {
 
 		for (DailyRatio r : ratios.descendingMap().values()) {
 			Double value = RatioTrendTool.ratioOf(r, div);

@@ -82,4 +82,41 @@ class CostMonitoringWhyTest {
 		assertEquals(332.8, card.budget().actual(), 1e-9);
 		assertEquals("Actual đến ngày 18", card.budget().actualLabel());
 	}
+
+	// Thẻ "vì sao" (test 2026-12-22 "Vì sao PRESS OT vượt target?" chỉ ra số): có nguyên nhân bằng lời, phần lớn hơn trước
+	@Test
+	void whyCardExplainsCausesInWords() {
+		CostMonitoringChartResponse response = new CostMonitoringChartResponse("2026-11", null, "K$", List.of(
+				chart("PR", "RM", 18, 332.8, 525.5, 467.2, 508.2, 520.0),
+				chart("PR", "OT", 19, 53.4, 80.0, 38.3, 43.6, 88.5)));
+		CostMonitoringSnapshotLoader loader = mock(CostMonitoringSnapshotLoader.class);
+		when(loader.load(any(Map.class))).thenReturn(CostMonitoringSnapshot.of(response, TODAY));
+		when(loader.today()).thenReturn(TODAY);
+		CostMonitoringChartBuilder builder = new CostMonitoringChartBuilder(loader);
+
+		// Dự báo vượt: target bị hạ 41.0 > vượt FC 17.3 → target đứng trước
+		AssistantCard rm = builder.buildCard(CostMonitoringLookupAnswers.WHY_FRAME, "Vì sao PRESS RM vượt?", Map.of("month", "2026-11"), "vi");
+		assertNotNull(rm);
+		rm.reasons().forEach(System.out::println);
+		assertEquals(3, rm.reasons().size(), rm.reasons().toString());
+		assertTrue(rm.reasons().get(0).startsWith("**Target bị hạ 41.0 K$** – Ratio -8.1%"), rm.reasons().get(0));
+		assertTrue(rm.reasons().get(1).startsWith("**Chi nhanh hơn kế hoạch FC**"), rm.reasons().get(1));
+		assertTrue(rm.reasons().get(1).endsWith("dự báo cuối tháng vượt FC **+17.3 K$**"), rm.reasons().get(1));
+		assertTrue(rm.reasons().get(2).startsWith("**Ngày chi nhiều nhất:** "), rm.reasons().get(2));
+
+		// Đã vượt: chi vượt FC 9.8 > target bị hạ 5.3 → chi nhanh đứng trước, kèm ngày lũy kế vượt FC / FC+Inven
+		AssistantCard ot = builder.buildCard(CostMonitoringLookupAnswers.WHY_FRAME, "Vì sao PRESS OT vượt target?", Map.of("month", "2026-11"), "vi");
+		assertNotNull(ot);
+		ot.reasons().forEach(System.out::println);
+		assertTrue(ot.reasons().get(0).startsWith("**Chi nhanh hơn kế hoạch FC** – trung bình "), ot.reasons().get(0));
+		assertTrue(ot.reasons().get(0).contains("→ vượt cả FC tháng (43.6 K$) từ ngày "), ot.reasons().get(0));
+		assertTrue(ot.reasons().get(0).endsWith(", **+9.8 K$**"), ot.reasons().get(0));
+		assertTrue(ot.reasons().get(1).startsWith("**Target bị hạ 5.3 K$** – Ratio -12.2%"), ot.reasons().get(1));
+		assertTrue(ot.reasons().get(1).contains("→ Actual vượt FC+Inven từ ngày "), ot.reasons().get(1));
+
+		// Câu khác (tình hình) không có phần nguyên nhân
+		AssistantCard status = builder.buildCard(CostMonitoringLookupAnswers.FRAME_STATUS, "PRESS OT thì sao?", Map.of("month", "2026-11"), "vi");
+		assertNotNull(status);
+		assertTrue(status.reasons().isEmpty());
+	}
 }

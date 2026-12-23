@@ -22,6 +22,8 @@ Chi tiết: [docs/assistant/README.md](docs/assistant/README.md).
   → phát hiện tháng trong câu hỏi (`core/month`) → pre-fetch tool (`PrefetchRule`)
   → `ScreenModule.answerGuide` (khối kết luận tính sẵn trước "Câu hỏi:", đủ dữ liệu thì `tool_choice: none`) → prompt (`core/prompt`)
   → LLM + tool calling (`core/llm`) → hậu xử lý (`core/postprocess/AnswerPostProcessor`: thay mã nội bộ, định dạng số).
+- Câu nối tiếp: `ScreenModule.answerGuide(question, previousQuestions, …)` nhận các câu người dùng đã hỏi; câu phụ thuộc lượt trước
+  ("phần đó", "tóm lại"…) phải qua LLM, không trả template tính như câu độc lập (Cost Monitoring: `CostMonitoringFollowUp`).
 - LLM: LM Studio (mặc định) hoặc Claude API (`core/llm/claude`, `assistant.claude.*`, **mặc định tắt**). Claude chỉ dùng khi màn hình nằm trong
   `assistant.claude.screen-keys`, người dùng có token, còn ngân sách ngày; lỗi → chạy lại bằng LM Studio.
 - Câu hỏi khoảng nhiều tháng ("trong 3 tháng", "quý này", "từ tháng 8 đến 10"…): `QuestionMonthDetector.range` → `ScreenModule.answerGuideForRange`
@@ -46,6 +48,14 @@ Chi tiết: [docs/assistant/README.md](docs/assistant/README.md).
   ghi cách phân loại vào `AnswerGuide.intentMatch` (audit `intentMatch`).
 - Kết quả tool / context: dạng `Nhãn=giá trị`, số có dấu (`+1.2`, `-0.5`), nhãn tiếng Việt, không lộ mã nội bộ.
 - Đổi hành vi trả lời: sửa `knowledge.md` / `rules.md` / `codes.json` trước; chỉ sửa Java khi tài nguyên không đủ.
+- Cost Monitoring: Ratio lấy từ `CostMonitoringSnapshot.ratios`, không query riêng (lệch với FC+Inven trong cache);
+  nguyên nhân phần vượt dùng `CmText.overCause`, không tự viết cách tách khác.
+  Ratio âm chỉ nói "target bị hạ theo Ratio", không suy ra sản lượng / doanh số / tồn kho.
+  Không chia mức chênh của 2 mốc khác nhau (vd tăng so với tháng trước / phần vượt FC+Inven); không so Actual giữa tháng với PL cả tháng.
+- Cost Monitoring: khung nên tập trung lấy từ `CostMonitoringPriority`, mức khó / dễ kéo về từ `CmText.recoverLevel`, không để model tự chọn.
+  Khoản xuất kho lớn phải trừ hàng trả kho (`CostTopItemsRepository.findUnusualLines`), cùng số ròng với top vật tư.
+- Cost Monitoring: chi từng ngày lấy từ `CostMonitoringLookupAnswers.dailies` (tool dùng `raw`, 2 chữ số), không tự trừ 2 MTD ở chỗ khác.
+  So mức vượt với tháng trước: dòng "Kết luận mức vượt" của `compare_previous_month`. Chỉ ghép vật tư với nơi chịu chi phí khi `get_top_items` ghi rõ.
 - Số hiển thị (chênh lệch, %, tổng…) phải tính từ giá trị đã làm tròn 1 chữ số, để model và người đọc thấy khớp.
 - System prompt chỉ chứa phần cố định (rules / common / knowledge, mô tả tool cố định, `Reasoning: low` cố định) để dùng KV cache; dữ liệu động
   (context, ngày, kết quả pre-fetch) nằm ở user message cuối (`PromptBuilder.buildUser`).
