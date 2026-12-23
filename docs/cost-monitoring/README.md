@@ -314,6 +314,7 @@ Ví dụ rút gọn, số minh họa:
 | `month`, `simuWeek`, `refresh` | Như `/chart` |
 | `date` | `yyyy-MM-dd` trong tháng. Chỉ lọc `transactions`, không ảnh hưởng KPI |
 | `page`, `size` | `page` từ 0; `size` 1..1000, mặc định 50 |
+| `transactions` | `false` = không truy vấn giao dịch, `transactions` trả `null`. Màn hình dùng cách này để hiện KPI / chart trước, rồi gọi 5.3 cho bảng. Mặc định `true` |
 
 ```json
 {
@@ -490,11 +491,11 @@ Hiện `auth.enforce=false`: thiếu quyền vẫn cho qua, chỉ ghi log `Auth 
 | Cache | Dùng cho | Thời gian | Xóa bằng |
 |---|---|---|---|
 | Snapshot (kết quả SP) | `/chart`, `/detail`, trợ lý AI | 180 giây | `refresh=true`, hoặc tự xóa khi nạp OT |
-| Tổng tiền giao dịch | `totalAmountK` khi không tìm / lọc / sắp xếp | 5 phút; **6 giờ** với kỳ thuộc tháng trước | Hết hạn hoặc restart BE. `refresh=true` **không** xóa |
+| Tổng tiền giao dịch | Trợ lý AI và dòng tổng trong file export (bảng trên màn hình luôn đọc DB) | 5 phút; **6 giờ** với kỳ thuộc tháng trước | Hết hạn hoặc restart BE. `refresh=true` **không** xóa |
 
 - Cache nằm trong bộ nhớ của từng instance BE.
 - Nhiều người mở cùng tháng một lúc: SP chỉ chạy 1 lần, các request khác chờ và dùng chung kết quả.
-- Sửa dữ liệu tháng cũ trong DB: danh sách và số dòng đổi ngay, nhưng `totalAmountK` có thể trễ tới 6 giờ, kéo theo `allocationK` sai tạm thời.
+- Sửa dữ liệu tháng cũ trong DB: bảng giao dịch và `totalAmountK` đổi ngay; tổng trong file export và câu trả lời của trợ lý AI có thể trễ tới 6 giờ.
 
 ---
 
@@ -556,7 +557,7 @@ EXEC [KVH].dbo.sp_CostMonitoringChart @MonthStart = '2026-11-01', @SimuWeek = NU
 | T&SL đi ngang những ngày gần nhất | `CostTool` có thể chưa có dữ liệu ngày đó. T&SL luôn tính tới hôm qua, ngày thiếu dữ liệu coi như chi 0 |
 | Không có FC+Inven, trạng thái `NO_DATA` | `F2_Working_Date` thiếu Ratio; hoặc đang là ngày 1 của tháng ([mục 13](#13-giới-hạn-đã-biết)) |
 | T&SL thấp hơn Excel | Tìm tên cost center chưa có trong `CostCenterMaster` (câu SQL bên dưới) |
-| Số chưa đổi sau khi sửa DB | Gọi `/chart?refresh=true`; riêng `totalAmountK` xem [mục 8](#8-cache-và-độ-trễ-số-liệu) |
+| Số chưa đổi sau khi sửa DB | Gọi `/chart?refresh=true`; tổng trong file export / trợ lý AI xem [mục 8](#8-cache-và-độ-trễ-số-liệu) |
 | Nạp từ share trả 503 | Đường dẫn sai, hoặc tài khoản / container chạy BE không đọc được file. Log: `share read failed (...)` |
 | API chậm | Log `Cost monitoring snapshot: ... spMs=` (thời gian SP) và `cost-monitoring detail: ... step=... durationMs=` (từng bước) |
 

@@ -122,6 +122,7 @@ public record CostDetailResponse(
 	/*
 	 * from / to   : khoảng ngày đã lọc (to = asOfDate, cùng mốc với Actual; date filter -> from = to = date)
 	 * totalAmountK: tổng thành tiền mọi dòng thỏa bộ lọc (không chỉ trang hiện tại), K$ 2 chữ số
+	 * Cả object null: /detail?transactions=false (chưa tải, FE gọi /detail/transactions)
 	 * allocationK : actMtd − tổng trực tiếp cả kỳ (phân bổ F2 / HT2 / HT-G + điều chỉnh); null khi lọc theo ngày
 	 */
 	public record TransactionPage(

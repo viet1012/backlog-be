@@ -110,11 +110,13 @@ public class CostMonitoringController {
 			// 1..200, mặc định 50
 			@RequestParam(required = false) Integer size,
 			// true = bỏ qua cache snapshot, load lại từ DB và ghi đè cache
-			@RequestParam(required = false, defaultValue = "false") boolean refresh
+			@RequestParam(required = false, defaultValue = "false") boolean refresh,
+			// false = không truy vấn giao dịch (transactions = null), FE gọi /detail/transactions riêng
+			@RequestParam(required = false, defaultValue = "true") boolean transactions
 	) {
 
 		return ResponseEntity.ok(
-				detailService.getDetail(div, chart, month, simuWeek, date, page, size, refresh)
+				detailService.getDetail(div, chart, month, simuWeek, date, page, size, refresh, transactions)
 		);
 	}
 

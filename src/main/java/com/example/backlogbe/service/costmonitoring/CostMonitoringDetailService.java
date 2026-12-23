@@ -9,7 +9,6 @@ import com.example.backlogbe.assistant.screens.costmonitoring.RatioTrendTool;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostTransactionLineDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostTopItemsRepository;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostTransactionFilter;
-import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository;
 import com.example.backlogbe.assistant.screens.costmonitoring.repository.CostWorkingDateRepository.DailyRatio;
 import com.example.backlogbe.dto.costmonitoring.CostChartDto;
 import com.example.backlogbe.dto.costmonitoring.CostChartPointDto;
@@ -78,11 +77,12 @@ public class CostMonitoringDetailService {
 
 	private final CostMonitoringSnapshotLoader loader;
 	private final CostTopItemsRepository itemsRepository;
-	private final CostWorkingDateRepository workingDateRepository;
 
 
 	// divCode / chartCode: mã chuẩn giống /chart (PR | MO | Guide, OT | T&SL | RM)
 	// refresh: bỏ qua cache snapshot, load lại và ghi đè cache (CostMonitoringSnapshotLoader)
+	// includeTransactions = false: không truy vấn giao dịch (transactions = null) -> trả KPI / daily ngay khi có
+	// snapshot; FE tải bảng riêng qua /detail/transactions
 	public CostDetailResponse getDetail(
 			String divCode,
 			String chartCode,
@@ -91,7 +91,8 @@ public class CostMonitoringDetailService {
 			String date,
 			Integer page,
 			Integer size,
-			boolean refresh
+			boolean refresh,
+			boolean includeTransactions
 	) {
 
 		long totalStart = System.nanoTime();
@@ -130,11 +131,15 @@ public class CostMonitoringDetailService {
 		// Cùng thứ tự tính như khi truyền thẳng vào constructor (kpi -> daily -> transactions)
 		Kpi kpi = buildKpi(chart, assessment, div, snapshot.workingDaysTo(actDay), ratios);
 		List<Daily> daily = buildDaily(chart, asOf, div, ratios);
-		TransactionPage transactions = buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize);
+		// null = chưa tải (khác trang rỗng = không có giao dịch: OT / chưa có Actual)
+		boolean hasTransactions = !CATEGORY_OT.equals(cost) && (filterDate != null || asOf != null);
+		TransactionPage transactions = includeTransactions || !hasTransactions
+				? buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize)
+				: null;
 
-		stepStart = System.nanoTime();
-		List<LocalDate> nonWorkingDays = loadNonWorkingDays(ym);
-		logStep("loadNonWorkingDays", stepStart);
+		// Lịch nghỉ đọc cùng lúc với chart (WD_Office = 0, vd Chủ nhật – giống sheet MO_Asakai);
+		// đọc lỗi -> rỗng (FE coi mọi ngày là ngày làm việc)
+		List<LocalDate> nonWorkingDays = snapshot.nonWorkingDays().stream().sorted().toList();
 
 		CostDetailResponse.Pace pace = buildPace(ym, asOf, nonWorkingDays, kpi, fluctByDate(chart));
 
@@ -321,8 +326,8 @@ public class CostMonitoringDetailService {
 	 * Lõi dùng chung cho /detail, /detail/transactions và export:
 	 * dòng xuất kho trực tiếp của bộ phận trong [from, to], thành tiền giảm dần, 1 trang.
 	 * cost: T&SL | RM (OT do caller xử lý); allocationK = null (caller tự gắn nếu có Actual).
-	 * filter rỗng -> truy vấn cũ (countRows / findTotal có cache + findLines);
-	 * có tìm / lọc / sắp xếp -> 1 truy vấn findFilteredPage (trang + tổng theo bộ lọc).
+	 * 1 truy vấn findFilteredPage lấy cả trang + số dòng + tổng (filter rỗng = cả kỳ, thành tiền giảm dần).
+	 * Trước đây filter rỗng chạy 3 truy vấn nối tiếp (đếm, tổng, dòng), mỗi lần đọc lại cùng dữ liệu.
 	 */
 	private TransactionPage loadTransactionPage(
 			String cost,
@@ -336,57 +341,21 @@ public class CostMonitoringDetailService {
 
 		List<String> costCenters = CostMonitoringSnapshot.DIV_COST_CENTERS.get(div);
 
-		if (!filter.isEmpty()) {
-			long stepStart = System.nanoTime();
-			CostTopItemsRepository.FilteredPage result =
-					itemsRepository.findFilteredPage(cost, from, to, costCenters, filter, page * size, size);
-			logStep("findFilteredPage", stepStart);
-
-			return new TransactionPage(
-					from,
-					to,
-					page,
-					size,
-					result.total(),
-					(int) ((result.total() + size - 1) / size),
-					CmText.r2(result.totalK()),
-					null,
-					result.lines().stream().map(CostMonitoringDetailService::toTransaction).toList()
-			);
-		}
-
 		long stepStart = System.nanoTime();
-		long total = itemsRepository.countRows(cost, from, to, costCenters);
-		logStep("countRows", stepStart);
-
-		stepStart = System.nanoTime();
-		Double totalK = itemsRepository.findTotal(cost, from, to, costCenters);
-		logStep("findTotal", stepStart);
-
-		int offset = page * size;
-
-		List<Transaction> items;
-
-		if (offset >= total) {
-			items = List.of();
-		} else {
-			stepStart = System.nanoTime();
-			items = itemsRepository.findLines(cost, from, to, costCenters, offset, size).stream()
-					.map(CostMonitoringDetailService::toTransaction)
-					.toList();
-			logStep("findLines", stepStart);
-		}
+		CostTopItemsRepository.FilteredPage result =
+				itemsRepository.findFilteredPage(cost, from, to, costCenters, filter, page * size, size);
+		logStep("findFilteredPage", stepStart);
 
 		return new TransactionPage(
 				from,
 				to,
 				page,
 				size,
-				total,
-				(int) ((total + size - 1) / size),
-				CmText.r2(totalK),
+				result.total(),
+				(int) ((result.total() + size - 1) / size),
+				CmText.r2(result.totalK()),
 				null,
-				items
+				result.lines().stream().map(CostMonitoringDetailService::toTransaction).toList()
 		);
 	}
 
@@ -878,23 +847,6 @@ public class CostMonitoringDetailService {
 
 	private static double r2(double value) {
 		return Math.round(value * 100) / 100.0;
-	}
-
-	// Ngày nghỉ cả tháng theo lịch văn phòng (WD_Office = 0, vd Chủ nhật), tăng dần – giống sheet
-	// MO_Asakai (Tools Cost By Day bỏ ngày CN). Ngày không có dòng = làm việc; lỗi đọc -> rỗng
-	// (FE coi mọi ngày là ngày làm việc)
-	private List<LocalDate> loadNonWorkingDays(YearMonth ym) {
-
-		try {
-			return workingDateRepository.findWorkingDays(ym.atDay(1), ym.atEndOfMonth()).entrySet().stream()
-					.filter(e -> e.getValue().wdOffice() != null && e.getValue().wdOffice() == 0)
-					.map(Map.Entry::getKey)
-					.sorted()
-					.toList();
-		} catch (RuntimeException e) {
-			log.warn("cost-monitoring detail: cannot load working days error={}", e.getClass().getSimpleName());
-			return List.of();
-		}
 	}
 
 	// Ratio khác null mới nhất của bộ phận, %
