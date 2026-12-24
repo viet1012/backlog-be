@@ -1,5 +1,6 @@
 package com.example.backlogbe.assistant.screens.costmonitoring.repository;
 
+import com.example.backlogbe.assistant.screens.costmonitoring.CostMonitoringSnapshot;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemAmountDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemCenterDto;
 import com.example.backlogbe.assistant.screens.costmonitoring.dto.CostItemStatDto;
@@ -33,6 +34,7 @@ import java.util.function.Consumer;
 //   RM  : CostRm, Factory 612K, bỏ GL 580000 và Movingtype 551 / 552
 // Cost center suy ra như function, nhưng CHỈ lấy cost center trực tiếp của bộ phận
 // (không gồm chi phí chung F2 / HT2 / HT-G được phân bổ theo tỷ lệ).
+// Riêng bảng giao dịch T&SL (tableBase) có thêm dòng chi phí chung × tỷ lệ -> tổng bảng = Actual.
 // Amount âm (trả hàng / điều chỉnh) vẫn cộng vào tổng.
 // Amount trả về đã chia 1000 -> K$.
 // =========================================================
@@ -74,6 +76,7 @@ public class CostTopItemsRepository {
 			           NULLIF(LTRIM(RTRIM(CONVERT(NVARCHAR(100), x.%9$s))), '')  AS Machine,
 			           COALESCE(TRY_CONVERT(FLOAT, x.%10$s),
 			                    TRY_CONVERT(FLOAT, REPLACE(CONVERT(NVARCHAR(50), x.%10$s), ',', ''))) AS UnitPrice,
+			           CAST(NULL AS FLOAT)                                           AS Share,
 			           u.UD                                                          AS UsedDate,
 			""";
 
@@ -96,6 +99,42 @@ public class CostTopItemsRepository {
 			CODE_COL, NAME_COL, CATEGORY_COL, QTY_UNIT_COL, QTY_COL, AMOUNT_COL,
 			CC_CODE_COL, CC_NAME_COL, MACHINE_COL, TOOL_UNIT_PRICE_COL, DATE_COL
 	);
+
+	// Cost center dùng chung của T&SL, chia cho các bộ phận theo tỷ lệ
+	private static final List<String> TSL_SHARED_CENTERS = List.of("F2", "HT2", "HT-G");
+
+	/*
+	 * T&SL cho bảng giao dịch: như TSL_BASE, thêm dòng của cost center dùng chung với Amt × tỷ lệ của bộ phận :shareDiv
+	 * (cùng cách tính TslDiv của fn_CostActualDaily -> tổng bảng = Actual).
+	 *   Share: tỷ lệ bộ phận chịu (0..1); null = dòng trực tiếp. Tỷ lệ 0 -> bỏ dòng.
+	 *   Qty, UnitPrice giữ nguyên như nguồn.
+	 * TỶ LỆ PHẢI GIỐNG CTE R trong sql/02_fn_cost_actual_daily.sql: đổi bên đó thì sửa cả ở đây, không thì tổng bảng lệch Actual.
+	 */
+	private static final String TSL_SHARED_BASE = TSL_BASE.replace("WITH B AS (", "WITH B0 AS (") + """
+			, ShareR AS (
+			    SELECT x.FromD, x.ToD, x.HT2_PR, x.HT2_GU, x.F2_PR, x.F2_GU, x.HTG_PR, x.HTG_GU
+			    FROM (VALUES
+			        (CAST('19000101' AS DATE), CAST('20261130' AS DATE), 0.761231348566323E0 + 0.00141591062565421E0, 0.0E0, 0.472609520853777E0,   0.283E0,              0.0E0, 1.0E0),
+			        (CAST('20261201' AS DATE), CAST('99991231' AS DATE), 0.6297886920915379E0,                        0.0E0, 0.44239887611249773E0, 0.3203699858926441E0, 0.0E0, 1.0E0)
+			    ) x (FromD, ToD, HT2_PR, HT2_GU, F2_PR, F2_GU, HTG_PR, HTG_GU)
+			), B AS (
+			    SELECT b.Code, b.Name, b.Category, b.QtyUnit, b.Qty,
+			           b.Amt * ISNULL(s.Share, 1) AS Amt,
+			           b.CcCode, b.CcName, b.Machine, b.UnitPrice, s.Share, b.UsedDate, b.CC
+			    FROM B0 b
+			    JOIN ShareR r ON b.UsedDate BETWEEN r.FromD AND r.ToD
+			    CROSS APPLY (VALUES
+			        (N'PRESS', r.HT2_PR,                r.F2_PR,               r.HTG_PR),
+			        (N'MOLD',  1 - r.HT2_PR - r.HT2_GU, 1 - r.F2_PR - r.F2_GU, 1 - r.HTG_PR - r.HTG_GU),
+			        (N'GUIDE', r.HT2_GU,                r.F2_GU,               r.HTG_GU)
+			    ) d (Div, HT2, F2, HTG)
+			    CROSS APPLY (SELECT CASE b.CC WHEN N'HT2'  THEN d.HT2
+			                                  WHEN N'F2'   THEN d.F2
+			                                  WHEN N'HT-G' THEN d.HTG END AS Share) s
+			    WHERE d.Div = :shareDiv
+			      AND (s.Share IS NULL OR s.Share > 0)
+			)
+			""";
 
 	private static final String RM_BASE = ("""
 			WITH B AS (
@@ -270,6 +309,7 @@ public class CostTopItemsRepository {
 			       CcCode,
 			       CcName,
 			       Machine,
+			       Share,
 			       HasReturn,
 			       GIssueAmt,
 			       GReturnAmt,
@@ -594,14 +634,14 @@ public class CostTopItemsRepository {
 			String cost,
 			LocalDate from,
 			LocalDate to,
-			List<String> costCenters,
+			String div,
 			int limit,
 			Consumer<CostTransactionLineDto> consumer
 	) {
 
 		jdbcTemplate.query(
-				base(cost) + LINES_PAGE,
-				params(from, to, costCenters, limit)
+				tableBase(cost) + LINES_PAGE,
+				tableParams(cost, from, to, div, limit)
 						.addValue("offset", 0, Types.INTEGER),
 				(RowCallbackHandler) rs -> consumer.accept(toLine(rs))
 		);
@@ -632,7 +672,8 @@ public class CostTopItemsRepository {
 				rs.getString("CcCode"),
 				rs.getString("CcName"),
 				rs.getString("Machine"),
-				returns
+				returns,
+				getDouble(rs, "Share")
 		);
 	}
 
@@ -895,7 +936,11 @@ public class CostTopItemsRepository {
 	//
 	// Điều kiện đều chạy trên CTE B (cột đã chuẩn hóa) -> cùng phạm vi dòng với findLines / countRows.
 	// 1 truy vấn cho cả trang + tổng (COUNT / SUM OVER ()), thay vì countRows + findTotal + findLines.
-	// Không cache (bộ lọc rất đa dạng); phạm vi 1 khung × tối đa 1 tháng.
+	// Phạm vi 1 khung × tối đa 1 tháng. Chỉ cache trang đầu không lọc (mở khung là gọi, câu nặng nhất);
+	// có tìm / lọc / sang trang thì không cache (quá đa dạng).
+	//
+	// div: PRESS | MOLD | GUIDE. T&SL gồm cả dòng chi phí chung × tỷ lệ của div (TSL_SHARED_BASE);
+	// RM chỉ cost center trực tiếp (Actual RM không phân bổ chi phí chung).
 	// =========================================================
 
 	// Chuỗi tìm: ghép các cột chữ (NULL -> ''), Đ/đ -> D/d, so sánh không phân biệt hoa thường / dấu
@@ -962,15 +1007,42 @@ public class CostTopItemsRepository {
 			String cost,
 			LocalDate from,
 			LocalDate to,
-			List<String> costCenters,
+			String div,
 			CostTransactionFilter filter,
 			int offset,
 			int limit
 	) {
 
-		MapSqlParameterSource params = params(from, to, costCenters, limit)
+		if (filter.isEmpty() && offset == 0) {
+			return cached(firstPageKey(cost, from, to, div, limit), to,
+					() -> queryFilteredPage(cost, from, to, div, filter, offset, limit));
+		}
+
+		return queryFilteredPage(cost, from, to, div, filter, offset, limit);
+	}
+
+	// Nút Làm mới: bỏ trang đầu đang nhớ, lần đọc sau lấy từ DB
+	public void evictFirstPage(String cost, LocalDate from, LocalDate to, String div, int limit) {
+		cache.remove(firstPageKey(cost, from, to, div, limit));
+	}
+
+	private static String firstPageKey(String cost, LocalDate from, LocalDate to, String div, int limit) {
+		return key("firstPage", cost, from, to, List.of(div), limit);
+	}
+
+	private FilteredPage queryFilteredPage(
+			String cost,
+			LocalDate from,
+			LocalDate to,
+			String div,
+			CostTransactionFilter filter,
+			int offset,
+			int limit
+	) {
+
+		MapSqlParameterSource params = tableParams(cost, from, to, div, limit)
 				.addValue("offset", offset, Types.INTEGER);
-		String sql = base(cost) + FILTERED_PAGE.formatted(conditions(filter, params), orderBy(filter));
+		String sql = tableBase(cost) + FILTERED_PAGE.formatted(conditions(filter, params), orderBy(filter));
 
 		long[] total = {-1};
 		Double[] totalK = {null};
@@ -982,7 +1054,7 @@ public class CostTopItemsRepository {
 		});
 
 		if (total[0] < 0) {
-			FilteredSummary summary = summarizeFiltered(cost, from, to, costCenters, filter);
+			FilteredSummary summary = summarizeFiltered(cost, from, to, div, filter);
 			return new FilteredPage(summary.total(), summary.totalK(), List.of());
 		}
 
@@ -994,12 +1066,12 @@ public class CostTopItemsRepository {
 			String cost,
 			LocalDate from,
 			LocalDate to,
-			List<String> costCenters,
+			String div,
 			CostTransactionFilter filter
 	) {
 
-		MapSqlParameterSource params = params(from, to, costCenters, 1);
-		String sql = base(cost) + FILTERED_SUMMARY.formatted(conditions(filter, params));
+		MapSqlParameterSource params = tableParams(cost, from, to, div, 1);
+		String sql = tableBase(cost) + FILTERED_SUMMARY.formatted(conditions(filter, params));
 
 		List<FilteredSummary> rows = jdbcTemplate.query(sql, params,
 				(rs, rowNum) -> new FilteredSummary(rs.getLong("Cnt"), getDouble(rs, "TotK")));
@@ -1012,15 +1084,15 @@ public class CostTopItemsRepository {
 			String cost,
 			LocalDate from,
 			LocalDate to,
-			List<String> costCenters,
+			String div,
 			CostTransactionFilter filter,
 			int limit,
 			Consumer<CostTransactionLineDto> consumer
 	) {
 
-		MapSqlParameterSource params = params(from, to, costCenters, limit)
+		MapSqlParameterSource params = tableParams(cost, from, to, div, limit)
 				.addValue("offset", 0, Types.INTEGER);
-		String sql = base(cost) + FILTERED_PAGE.formatted(conditions(filter, params), orderBy(filter));
+		String sql = tableBase(cost) + FILTERED_PAGE.formatted(conditions(filter, params), orderBy(filter));
 
 		jdbcTemplate.query(sql, params, (RowCallbackHandler) rs -> consumer.accept(toLine(rs)));
 	}
@@ -1034,14 +1106,14 @@ public class CostTopItemsRepository {
 			String cost,
 			LocalDate from,
 			LocalDate to,
-			List<String> costCenters,
+			String div,
 			CostTransactionFilter filter,
 			CostTransactionFilter.FacetColumn column,
 			String facetQ,
 			int limit
 	) {
 
-		MapSqlParameterSource params = params(from, to, costCenters, limit);
+		MapSqlParameterSource params = tableParams(cost, from, to, div, limit);
 		String where = conditions(filter.without(column), params);
 
 		String q = searchToken(facetQ);
@@ -1053,7 +1125,7 @@ public class CostTopItemsRepository {
 
 		long[] groups = {0};
 		List<FacetRow> rows = jdbcTemplate.query(
-				base(cost) + FACET.formatted(column.expression(), where),
+				tableBase(cost) + FACET.formatted(column.expression(), where),
 				params,
 				(rs, rowNum) -> {
 					groups[0] = rs.getLong("Groups");
@@ -1084,6 +1156,8 @@ public class CostTopItemsRepository {
 			params.addValue("fDates", filter.dates().stream().map(Date::valueOf).toList());
 		}
 
+		inClause(sb, params, "Code", "fCode", filter.codes());
+		inClause(sb, params, "Name", "fName", filter.names());
 		inClause(sb, params, "Category", "fCategory", filter.categories());
 		inClause(sb, params, "NULLIF(CcName, N'(trống)')", "fCostCenter", filter.costCenters());
 		inClause(sb, params, "Machine", "fMachine", filter.machines());
@@ -1169,6 +1243,23 @@ public class CostTopItemsRepository {
 			case "RM" -> RM_BASE;
 			default -> throw new IllegalArgumentException("cost must be T&SL or RM");
 		};
+	}
+
+	// CTE B của bảng giao dịch: T&SL thêm dòng chi phí chung × tỷ lệ; RM như base
+	private static String tableBase(String cost) {
+		return "T&SL".equals(cost) ? TSL_SHARED_BASE : base(cost);
+	}
+
+	private static MapSqlParameterSource tableParams(String cost, LocalDate from, LocalDate to, String div, int limit) {
+
+		List<String> costCenters = new java.util.ArrayList<>(CostMonitoringSnapshot.DIV_COST_CENTERS.get(div));
+
+		if ("T&SL".equals(cost)) {
+			costCenters.addAll(TSL_SHARED_CENTERS);
+		}
+
+		return params(from, to, costCenters, limit)
+				.addValue("shareDiv", div, Types.NVARCHAR);
 	}
 
 	private static MapSqlParameterSource params(

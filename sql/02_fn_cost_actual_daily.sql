@@ -49,7 +49,8 @@ TslP AS (
 ),
 /* Tỷ lệ phân bổ chi phí chung (TTL!F2:J4) theo ngày hiệu lực; phần của MO = 1 - PR - GU.
    Khi Excel đổi tỷ lệ: sửa ToD của dòng cuối, thêm 1 dòng mới bắt đầu ngay ngày sau đó (không sửa dòng cũ -> số các
-   tháng trước giữ nguyên). Các khoảng ngày phải liền nhau, không chồng nhau. */
+   tháng trước giữ nguyên). Các khoảng ngày phải liền nhau, không chồng nhau.
+   Bảng giao dịch dùng cùng tỷ lệ: sửa cả ShareR trong CostTopItemsRepository.java, không thì tổng bảng lệch Actual. */
 R AS (
     SELECT x.FromD, x.ToD, x.HT2_PR, x.HT2_GU, x.F2_PR, x.F2_GU, x.HTG_PR, x.HTG_GU
     FROM (VALUES

@@ -10,7 +10,7 @@ import java.util.List;
  * asOfDate: ngày có actual mới nhất của ô (T&SL ~ hôm qua, RM ~ ngày cuối có dữ liệu); null = chưa có actual
  * kpi     : số K$ làm tròn 1 chữ số; chênh lệch tính từ số đã làm tròn
  * daily   : ngày 1 -> asOfDate; Σ daily = kpi.actMtd (cùng số làm tròn)
- * transactions: dòng xuất kho trực tiếp (không gồm phân bổ F2 / HT2 / HT-G), OT luôn rỗng
+ * transactions: dòng xuất kho trực tiếp; T&SL thêm dòng chi phí chung F2 / HT2 / HT-G × tỷ lệ (share). OT luôn rỗng
  * nonWorkingDays: ngày nghỉ trong cả tháng (F2_Working_Date.WD_Office = 0, vd Chủ nhật; ngày không có dòng
  *                 = làm việc). Target ngày = FC+Inven / số ngày làm việc, ngày nghỉ target = 0
  *                 (giống sheet MO_Asakai).
@@ -123,7 +123,8 @@ public record CostDetailResponse(
 	 * from / to   : khoảng ngày đã lọc (to = asOfDate, cùng mốc với Actual; date filter -> from = to = date)
 	 * totalAmountK: tổng thành tiền mọi dòng thỏa bộ lọc (không chỉ trang hiện tại), K$ 2 chữ số
 	 * Cả object null: /detail?transactions=false (chưa tải, FE gọi /detail/transactions)
-	 * allocationK : actMtd − tổng trực tiếp cả kỳ (phân bổ F2 / HT2 / HT-G + điều chỉnh); null khi lọc theo ngày
+	 * allocationK : actMtd − totalAmountK cả kỳ = phần Actual không có trong bảng (bình thường chỉ lệch làm tròn < 0.1);
+	 *               null khi lọc theo ngày
 	 */
 	public record TransactionPage(
 			LocalDate from,
@@ -153,6 +154,8 @@ public record CostDetailResponse(
 	 *   costCenter / costCenterName = PLcostcenter / PLcostcentername; machine.
 	 *   returns = vật tư này (cùng Code + cost center) có trả kho trong kỳ; null = không có.
 	 *             Bảng xếp các dòng của nhóm liền nhau (xuất trước, trả sau) theo tiền ròng của nhóm.
+	 *   share = dòng chi phí chung (T&SL): tỷ lệ bộ phận chịu (0..1), amount / amountK / returns đã nhân tỷ lệ,
+	 *           qty / unitPrice giữ như nguồn; null = dòng trực tiếp.
 	 */
 	public record Transaction(
 			LocalDate date,
@@ -167,7 +170,8 @@ public record CostDetailResponse(
 			String costCenter,
 			String costCenterName,
 			String machine,
-			Returns returns
+			Returns returns,
+			Double share
 	) {
 	}
 

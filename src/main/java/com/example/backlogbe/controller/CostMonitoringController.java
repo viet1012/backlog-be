@@ -29,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -133,8 +134,9 @@ public class CostMonitoringController {
 	// Cùng shape với /detail.transactions; allocationK luôn null; OT -> rỗng.
 	// Tìm / lọc / sắp xếp (không bắt buộc, không truyền = như trước) – xem CostMonitoringDetailService.parseFilter:
 	//   q (từ khóa, AND, không phân biệt dấu), sort=date|qty|unitPrice|amountK,asc|desc,
-	//   date / category / costCenter / machine lặp lại được ("" = ô trống); totalElements / totalAmountK theo bộ lọc.
-	@GetMapping("/detail/transactions")
+	//   date / code / name / category / costCenter / machine lặp lại được ("" = ô trống); totalElements / totalAmountK theo bộ lọc.
+	// POST (form-urlencoded, cùng tham số): bộ lọc dài quá giới hạn độ dài URL, vd chọn nhiều mã vật tư. Chỉ đọc như GET.
+	@RequestMapping(path = "/detail/transactions", method = {RequestMethod.GET, RequestMethod.POST})
 	public ResponseEntity<TransactionPage> getTransactions(
 			// PR | MO | Guide; bắt buộc
 			@RequestParam(required = false) String div,
@@ -145,21 +147,23 @@ public class CostMonitoringController {
 			@RequestParam(required = false) String to,
 			// 0-based
 			@RequestParam(required = false) Integer page,
-			// 1..200, mặc định 50
+			// 1..1000, mặc định 50
 			@RequestParam(required = false) Integer size,
 			@RequestParam(required = false) String q,
 			@RequestParam(required = false) String sort,
+			// true: bỏ trang đầu (không lọc) đang nhớ ~5 phút, đọc lại từ DB
+			@RequestParam(defaultValue = "false") boolean refresh,
 			HttpServletRequest request
 	) {
 
 		return ResponseEntity.ok(
-				detailService.getTransactions(div, chart, from, to, page, size, filterOf(q, sort, request))
+				detailService.getTransactions(div, chart, from, to, page, size, filterOf(q, sort, request), refresh)
 		);
 	}
 
 	// Giá trị cho dropdown lọc 1 cột (kiểu Excel): cùng bộ lọc như /detail/transactions (bỏ bộ lọc của chính cột),
-	// column = date | category | costCenter | machine; facetQ: tìm trong danh sách giá trị; limit 1..1000 (mặc định 500)
-	@GetMapping("/detail/transactions/facets")
+	// column = date | code | name | category | costCenter | machine; facetQ: tìm trong danh sách giá trị; limit 1..3000 (mặc định 500)
+	@RequestMapping(path = "/detail/transactions/facets", method = {RequestMethod.GET, RequestMethod.POST})
 	public ResponseEntity<CostTransactionFacetsResponse> getTransactionFacets(
 			@RequestParam(required = false) String div,
 			@RequestParam(required = false) String chart,
@@ -179,7 +183,7 @@ public class CostMonitoringController {
 
 	// Cùng params (không page / size) -> .xlsx theo bộ lọc / thứ tự của bảng (mặc định thành tiền giảm dần),
 	// tối đa MAX_EXPORT_ROWS dòng
-	@GetMapping("/detail/transactions/export")
+	@RequestMapping(path = "/detail/transactions/export", method = {RequestMethod.GET, RequestMethod.POST})
 	@RequirePerm(feature = Perm.COST_MONITORING, action = Perm.EXPORT_IMPORT)
 	public ResponseEntity<StreamingResponseBody> exportTransactions(
 			@RequestParam(required = false) String div,
@@ -229,6 +233,8 @@ public class CostMonitoringController {
 				q,
 				sort,
 				multi(request, "date"),
+				multi(request, "code"),
+				multi(request, "name"),
 				multi(request, "category"),
 				multi(request, "costCenter"),
 				multi(request, "machine")

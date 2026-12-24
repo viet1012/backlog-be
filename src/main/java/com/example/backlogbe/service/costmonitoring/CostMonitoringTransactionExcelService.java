@@ -29,7 +29,7 @@ import java.util.Locale;
 // COST MONITORING – EXPORT GIAO DỊCH (div × chart × khoảng ngày) ra .xlsx
 //
 // Dữ liệu: CostMonitoringDetailService.forEachTransaction (cùng bộ lọc / thứ tự với bảng drawer:
-// thành tiền giảm dần, chỉ cost center trực tiếp, không gồm phân bổ F2 / HT2 / HT-G).
+// thành tiền giảm dần; T&SL gồm dòng chi phí chung F2 / HT2 / HT-G × tỷ lệ, cột Note ghi "Shared x%").
 // SXSSF: chỉ giữ ROW_WINDOW dòng trong bộ nhớ; tối đa MAX_EXPORT_ROWS dòng dữ liệu.
 // =========================================================
 @Service
@@ -46,12 +46,12 @@ public class CostMonitoringTransactionExcelService {
 	// Cột giống bảng drawer (CostDetailResponse.Transaction) – nhãn / độ rộng (đơn vị 1/256 ký tự)
 	private static final List<String> COLUMNS = List.of(
 			"Date", "Code", "Item name", "Category", "Qty", "Unit",
-			"Unit price", "Amount ($)", "Amount (K$)", "Cost center", "Cost center name", "Machine"
+			"Unit price", "Amount ($)", "Amount (K$)", "Cost center", "Cost center name", "Machine", "Note"
 	);
 
 	private static final int[] COLUMN_WIDTHS = {
 			12, 18, 40, 20, 12, 8,
-			14, 16, 14, 12, 28, 16
+			14, 16, 14, 12, 28, 16, 14
 	};
 
 	private final CostMonitoringDetailService detailService;
@@ -108,7 +108,9 @@ public class CostMonitoringTransactionExcelService {
 		r = info(sheet, r, "Period", scope.from() + " ~ " + scope.to(), styles);
 		r = info(sheet, r, "Unit", "Unit price, Amount: $ ; Amount (K$) = Amount / 1000", styles);
 		r = info(sheet, r, "Scope",
-				"Direct cost centers only (excludes F2 / HT2 / HT-G allocation); sorted by amount, descending",
+				"T&SL".equals(scope.cost())
+						? "Direct cost centers + shared cost centers (F2 / HT2 / HT-G) x allocation ratio, see Note; sorted by amount, descending"
+						: "Direct cost centers only; sorted by amount, descending",
 				styles);
 		r = info(sheet, r, "Rows", String.valueOf(plan.rowCount()), styles);
 		r = info(sheet, r, "Total (K$)",
@@ -156,6 +158,8 @@ public class CostMonitoringTransactionExcelService {
 		text(row, 9, tx.costCenter(), null);
 		text(row, 10, tx.costCenterName(), null);
 		text(row, 11, tx.machine(), null);
+		// Amount của dòng chi phí chung đã nhân tỷ lệ; Qty, Unit price như nguồn
+		text(row, 12, tx.share() != null ? String.format(Locale.ROOT, "Shared %.1f%%", tx.share() * 100) : null, null);
 	}
 
 	private static void text(Row row, int col, String value, CellStyle style) {

@@ -605,10 +605,10 @@ Sai / thiếu → 400 `{status, message}`, vd "div must be one of PR, MO, Guide.
   (so Fluct), `projectedOverFc`, `status` (OVER | OK | null khi chưa có Actual). Tháng đã kết thúc: `projectedEom` = Actual.
 - `daily`: ngày 1 → `asOfDate` (ngày có actual mới nhất của ô): `date`, `daily`, `cumulative`, `ratioPct`, `fluct`,
   `diff` (= cumulative − fluct). `daily` = chênh cumulative trên số 1 chữ số → Σ daily = `kpi.actMtd`.
-- `transactions`: `CostTool` (T&SL) / `CostRm` (RM), cùng bộ lọc `fn_CostActualDaily`, chỉ cost center trực tiếp của bộ phận;
+- `transactions`: `CostTool` (T&SL) / `CostRm` (RM), cùng bộ lọc `fn_CostActualDaily`: cost center trực tiếp, T&SL thêm dòng chi phí chung × tỷ lệ (`share`);
   kỳ = ngày 1 → `asOfDate` (hoặc đúng `date`); sort thành tiền giảm dần; `totalElements`, `totalPages`, `totalAmountK`,
-  `allocationK` (= Actual − tổng trực tiếp: phân bổ F2 / HT2 / HT-G + điều chỉnh). Mỗi dòng: `date`, `code`, `name`, `category`,
-  `qty`, `qtyUnit`, `unitPrice`, `amount` ($), `amountK`, `costCenter`, `costCenterName`, `machine`, `returns` (cặp xuất / trả kho, `null` = không có).
+  `allocationK` (= Actual − tổng bảng, bình thường chỉ lệch làm tròn). Mỗi dòng: `date`, `code`, `name`, `category`,
+  `qty`, `qtyUnit`, `unitPrice`, `amount` ($), `amountK`, `costCenter`, `costCenterName`, `machine`, `returns` (cặp xuất / trả kho, `null` = không có), `share` (`null` = dòng trực tiếp).
 - `nonWorkingDays`, `pace`: ngày nghỉ và target phân bổ theo ngày làm việc (lịch `WD_Office`).
 - OT: KPI / `daily` như T&SL, RM khi tháng đã nạp Actual OT (chưa nạp → chỉ FC / Fluct / Ratio); `transactions` luôn rỗng.
 
@@ -681,13 +681,14 @@ Tìm / lọc / sắp xếp server-side (không bắt buộc; không truyền →
 | `sort` | `date\|qty\|unitPrice\|amountK` + `,asc\|desc` (thiếu chiều → desc). NULL luôn cuối; tie-breaker cố định (thành tiền giảm dần, ngày, mã…) để phân trang ổn định. Sai → 400. |
 | `date`, `category`, `costCenter`, `machine` | Lặp lại được (`category=A&category=B`, ≤ 500 giá trị / cột): OR trong 1 cột, AND giữa các cột. `""` = ô trống. `costCenter` so theo **tên** cost center (`costCenterName`, giá trị FE hiển thị). Đọc bằng `getParameterValues` (không tách theo dấu phẩy). |
 
-Có tìm / lọc / sắp xếp → 1 truy vấn `CostTopItemsRepository.findFilteredPage` (trang + `COUNT/SUM OVER ()`), không cache;
+Có tìm / lọc / sắp xếp → 1 truy vấn `CostTopItemsRepository.findFilteredPage` (trang + `COUNT/SUM OVER ()`), không cache.
+Trang đầu không tìm / lọc / sắp xếp thì cache 5 phút (kỳ tháng trước: 6 giờ), `refresh=true` đọc lại DB.
 `totalElements` / `totalAmountK` tính theo bộ lọc. Log bước `findFilteredPage`.
 
 ### `GET /api/cost-monitoring/detail/transactions/facets`
 
 Giá trị cho dropdown lọc 1 cột (kiểu Excel). Tham số: như `/detail/transactions` (trừ `page` / `size` / `sort`) + `column`
-(`date|category|costCenter|machine`, bắt buộc), `facetQ` (tìm trong danh sách giá trị), `limit` (1..1000, mặc định 500).
+(`date|code|name|category|costCenter|machine`, bắt buộc), `facetQ` (tìm trong danh sách giá trị), `limit` (1..3000, mặc định 500).
 Áp dụng `q` + bộ lọc các cột **khác** (bỏ bộ lọc của chính cột đang hỏi). GROUP BY, không tải dòng giao dịch. Log bước `findFacet`.
 
 ```json
@@ -699,7 +700,7 @@ Giá trị cho dropdown lọc 1 cột (kiểu Excel). Tham số: như `/detail/t
 
 ### `GET /api/cost-monitoring/detail/transactions/export`
 
-Cùng tham số (không `page` / `size`; nhận cả `q`, `sort`, `date`, `category`, `costCenter`, `machine` như trên)
+Cùng tham số (không `page` / `size`; nhận cả `q`, `sort`, `date`, `code`, `name`, `category`, `costCenter`, `machine` như trên)
 → file `.xlsx` (`cost_transactions_{div}_{chart}_{yyyyMMdd}-{yyyyMMdd}.xlsx`, `T&SL` → `TSL`).
 Phần đầu: Div, Chart, Period, Unit, Scope, Rows, Total (K$), Exported at; bảng cùng cột với drawer, theo bộ lọc / thứ tự đang xem
 (mặc định thành tiền giảm dần).
@@ -1141,3 +1142,4 @@ server hoặc ADMIN (qua API admin) đọc; không gửi ra ngoài.
 | 2026-12-23 | Sửa sau khi chấm lượt 10:17 (36 câu mở: 32 đạt / 4 một phần / 0 trượt): (1) `get_daily_series` và `explain_variance` dùng chung `dailies()` trên số gốc, thêm dòng ngày chi lớn nhất / thấp nhất xếp sẵn (trước lệch tới 0.1 K$ ở khung nhỏ). (2) `compare_previous_month` thêm mức vượt FC+Inven 2 tháng và kết luận tháng nào vượt nhiều hơn. (3) `get_top_items` thêm cost center của từng vật tư và top 3 vật tư của cost center đứng đầu; `rules.md` cấm ghép khi dữ liệu không ghi. (4) Câu nối tiếp "tóm lại 1 câu": tối đa 2 con số; glossary tiếng Nhật thêm "分析" để câu phân tích được pre-fetch `explain_variance`. (5) `rules.md`: không viết "thấp hơn -x", chỉ gọi "mới phát sinh" với món có nhãn "(mới, cùng kỳ không có)", phần giống / khác không sót khung. (6) Core: `AnswerPostProcessor.separateJapaneseBold` chèn dấu cách cạnh `**` trong câu tiếng Nhật để Markdown nhận chữ đậm |
 | 2026-12-23 | Thêm `POST /api/assistant/translate` (`core/chat/AnswerTranslator`): dịch câu trả lời sang vi / en / ja cho nút "Dịch" trong khung chat, chọn LLM như `/chat`. |
 | 2026-12-23 | Sửa sau khi chấm lượt 11:01 (12 câu chạy lại, đều đạt; 24 câu còn lại chưa chạy trên bản mới): (1) câu "tóm lại 1 câu" và `rules.md`: tách mức dự báo vượt (cuối tháng) khỏi ngày bắt đầu vượt, cấm "vượt +x K$ từ ngày …". (2) Các việc đề xuất không được trùng vật tư. (3) Tiếng Nhật: dự báo dùng "見込み", không dùng "予定". (4) Quy tắc dấu trừ có thêm ví dụ tiếng Anh ("59.3 K$ below FC"). Chưa chạy lại |
+| 2026-12-24 | Cost Monitoring – bảng giao dịch / export T&SL thêm dòng chi phí chung (F2 / HT2 / HT-G) × tỷ lệ của bộ phận (`share`), tổng bảng = Actual (`CostTopItemsRepository.TSL_SHARED_BASE`). Trợ lý không đổi: top vật tư, nguyên nhân vẫn chỉ tính cost center trực tiếp. Bảng mở nhanh hơn: cache trang đầu, index `CostTool` / `CostRm` thêm cột bảng cần (`sql/05_cost_monitoring_indexes.sql`, phải chạy lại trên DB). |
