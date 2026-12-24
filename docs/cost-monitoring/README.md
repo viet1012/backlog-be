@@ -536,6 +536,8 @@ Trong `application.properties`, hoặc biến môi trường cùng tên (vd `COS
 | `cost-monitoring.snapshot-cache-ttl-seconds` | `180` | Thời gian cache snapshot. ≤ 0 = tắt |
 | `cost-monitoring.ot.share-path` | trống (tắt) | File OT, theo đường dẫn nhìn từ **máy / container chạy BE** |
 | `cost-monitoring.ot.share-cron` | `-` (tắt) | Lịch nạp tự động (cron Spring, 6 trường) |
+| `cost-monitoring.ot.refresh-url` | trống (tắt) | BE chạy Docker: URL Cost OT agent (`tools/cost-ot-agent`) chạy `copy.cmd` trước khi đọc file, vd `http://host.docker.internal:9110/copy`. Gọi ở bước xem trước của "Lấy từ server" và ở job tự động; agent lỗi vẫn đọc bản copy đang có + cảnh báo |
+| `cost-monitoring.ot.refresh-timeout-ms` | `60000` | Thời gian chờ agent copy xong |
 | `spring.servlet.multipart.max-file-size`, `max-request-size` | – | Đang đặt `20MB`, đủ cho file OT |
 
 ---

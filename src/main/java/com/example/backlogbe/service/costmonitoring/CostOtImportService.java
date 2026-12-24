@@ -45,6 +45,8 @@ import java.util.stream.Collectors;
 //                     + job tự động (cost-monitoring.ot.share-cron, mặc định tắt)
 //      Đường dẫn: cost-monitoring.ot.share-path. Tài khoản chạy BE (không phải máy người dùng)
 //      phải đọc được share \\192.168.0.6\dtp\...
+//      BE chạy Docker: đọc bản robocopy; trước khi đọc gọi Cost OT agent chép file mới
+//      (CostOtShareRefresher, cost-monitoring.ot.refresh-url).
 //
 // Ghi: thay toàn bộ dòng của (tháng, SubDiv) có trong file (1 transaction), rồi xóa cache snapshot
 // để /chart, /detail, trợ lý AI thấy số mới ngay.
@@ -67,6 +69,7 @@ public class CostOtImportService {
 	private final CostOtRepository repository;
 	private final CostMonitoringSnapshotLoader snapshotLoader;
 	private final TransactionTemplate tx;
+	private final CostOtShareRefresher refresher;
 
 	private final String sharePath;
 
@@ -80,12 +83,14 @@ public class CostOtImportService {
 			CostOtRepository repository,
 			CostMonitoringSnapshotLoader snapshotLoader,
 			PlatformTransactionManager transactionManager,
+			CostOtShareRefresher refresher,
 			// vd //192.168.0.6/dtp/9_Daily Costmonitoring/FY26 Daily Cost monitoning_FY26.xlsx (trống = tắt)
 			@Value("${cost-monitoring.ot.share-path:}") String sharePath
 	) {
 		this.repository = repository;
 		this.snapshotLoader = snapshotLoader;
 		this.tx = new TransactionTemplate(transactionManager);
+		this.refresher = refresher;
 		this.sharePath = sharePath == null ? "" : sharePath.trim();
 	}
 
@@ -139,17 +144,35 @@ public class CostOtImportService {
 		Path path = requireSharePath();
 		YearMonth ym = parseMonth(month);
 
+		// Bấm "Lấy từ server" = bước xem trước: chép file mới nhất về rồi mới đọc.
+		// Bước xác nhận (dryRun = false) KHÔNG chép lại → ghi đúng file vừa xem trước.
+		CostOtShareRefresher.Outcome refreshed = dryRun
+				? refresher.refresh()
+				: new CostOtShareRefresher.Outcome(true, false, null);
+
 		try (InputStream in = Files.newInputStream(path)) {
 			CostOtImportResult result = run("share", in, "share:" + path.getFileName(), ym, dryRun, employeeId);
 			if (!dryRun && ym == null) {
 				lastShareModified = Files.getLastModifiedTime(path).toMillis();
 			}
-			return result;
+			return refreshed.ok() ? result : withWarning(result, refreshed.message());
 		} catch (IOException e) {
 			log.warn("cost-monitoring ot import: share read failed ({})", e.getClass().getSimpleName());
+			String message = "BE không đọc được file trên share. Kiểm tra file tồn tại và tài khoản chạy BE có quyền đọc thư mục.";
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-					"BE không đọc được file trên share. Kiểm tra file tồn tại và tài khoản chạy BE có quyền đọc thư mục.");
+					refreshed.ok() ? message : message + " " + refreshed.message());
 		}
+	}
+
+	// Cảnh báo chép file lên đầu danh sách (FE hiện trong khung cảnh báo của bước xem trước)
+	private static CostOtImportResult withWarning(CostOtImportResult result, String warning) {
+
+		List<String> warnings = new ArrayList<>(result.warnings().size() + 1);
+		warnings.add(warning);
+		warnings.addAll(result.warnings());
+
+		return new CostOtImportResult(result.source(), result.dryRun(), result.importedAt(),
+				result.rowsWritten(), result.summaries(), warnings);
 	}
 
 	// cron "-" (mặc định) = tắt. vd "0 15 8-18 * * MON-SAT": phút 15 mỗi giờ 8h-18h
@@ -159,6 +182,9 @@ public class CostOtImportService {
 		if (sharePath.isEmpty()) {
 			return;
 		}
+
+		// có agent thì chép file mới trước (lỗi thì vẫn đọc bản đang có)
+		refresher.refresh();
 
 		try {
 			Path path = Path.of(sharePath);

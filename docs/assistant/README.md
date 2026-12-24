@@ -663,6 +663,14 @@ Cách đang dùng: Windows copy file về thư mục local, container bind-mount
    Job BE chạy 16:10 thứ Tư (sau task copy 10 phút). Đổi lịch copy thì đổi cron cho khớp.
 4. Kiểm tra: `docker exec backlog_be_container ls -l /data/cost-ot` thấy file `.xlsx`; nạp ngay không chờ lịch:
    Task Scheduler → `CostOT-Copy` → Run, rồi `POST /ot/import-from-share`.
+5. **Bấm 1 nút trên web (Cost OT agent)**: `tools/cost-ot-agent/agent.js` (Node, không cần package) chạy trên máy host,
+   chỉ nghe `127.0.0.1:9110`, `POST /copy` chạy đúng `copy.cmd` (không nhận tham số), 1 lần copy tại 1 thời điểm.
+   Container gọi qua `http://host.docker.internal:9110/copy` (env `COST_MONITORING_OT_REFRESH_URL` trong `build image_API.bat`).
+   - Cài: chạy `tools/cost-ot-agent/install.cmd` bằng tài khoản có quyền vào share (`it.production`) → chép vào
+     `D:\Viet\Backlog\cost-ot-agent`, tự chạy khi đăng nhập (task `CostOT-Agent` nếu chạy bằng admin, không thì thư mục Startup).
+   - Web: dialog Nạp OT → "Lấy từ server" → BE gọi agent chép file mới nhất → xem trước → Xác nhận (bước xác nhận không chép lại,
+     ghi đúng file đã xem trước). Agent không chạy / robocopy lỗi → vẫn nạp bản copy cũ, cảnh báo hiện trong khung xem trước.
+   - Log: `D:\Viet\Backlog\cost-ot-agent\agent.log`; kiểm tra `curl http://127.0.0.1:9110/health`.
 
 Lưu ý:
 - Task copy chạy bù muộn hơn 16:10 (máy tắt lúc 16:00) → job BE đã qua, dữ liệu chờ tuần sau; gọi `POST /ot/import-from-share` bằng tay.
