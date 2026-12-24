@@ -6,7 +6,7 @@ import java.util.List;
 /*
  * GET /api/cost-monitoring/detail/transactions/facets – giá trị cho dropdown lọc 1 cột của bảng giao dịch.
  *
- * column   : date | category | costCenter | machine
+ * column   : date | code | name | category | costCenter | machine
  * from / to: khoảng ngày đã lọc (như /detail/transactions)
  * total    : tổng số giá trị khác nhau (trước khi cắt theo limit)
  * truncated: true khi total > values.size() (FE nhắc gõ để thu hẹp)

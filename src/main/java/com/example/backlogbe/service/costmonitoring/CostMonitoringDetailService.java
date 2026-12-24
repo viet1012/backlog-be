@@ -44,8 +44,8 @@ import java.util.function.Consumer;
 //   KPI / daily   : CostMonitoringService.getChart (sp_CostMonitoringChart) qua CostMonitoringSnapshotLoader,
 //                   kết luận qua CostMonitoringAssessment (cùng cách tính với trợ lý AI).
 //   Ratio         : CostMonitoringSnapshot.ratios, đọc cùng lúc với chart (F2_Working_Date.Adj_Ratio_PR / _MO / _GU).
-//   Transactions  : CostTopItemsRepository (cùng bộ lọc fn_CostActualDaily trên CostTool / CostRm,
-//                   chỉ cost center trực tiếp của bộ phận).
+//   Transactions  : CostTopItemsRepository (cùng bộ lọc fn_CostActualDaily trên CostTool / CostRm:
+//                   cost center trực tiếp; T&SL thêm dòng chi phí chung × tỷ lệ -> tổng bảng = Actual).
 //
 // Daily: daily = Act MTD hôm nay − Act MTD hôm trước trên số làm tròn 1 chữ số
 //   -> Σ daily = kpi.actMtd đúng tuyệt đối (get_daily_series của trợ lý trừ trên số gốc, 2 chữ số).
@@ -73,7 +73,8 @@ public class CostMonitoringDetailService {
 	private static final int MAX_QUERY_TOKENS = 10;
 	private static final int MAX_FILTER_VALUES = 500;
 	private static final int DEFAULT_FACET_LIMIT = 500;
-	private static final int MAX_FACET_LIMIT = 1000;
+	// đủ mọi mã vật tư của 1 khung trong 1 tháng (T&SL PRESS 12/2026: 568 mã)
+	private static final int MAX_FACET_LIMIT = 3000;
 
 	private final CostMonitoringSnapshotLoader loader;
 	private final CostTopItemsRepository itemsRepository;
@@ -134,7 +135,7 @@ public class CostMonitoringDetailService {
 		// null = chưa tải (khác trang rỗng = không có giao dịch: OT / chưa có Actual)
 		boolean hasTransactions = !CATEGORY_OT.equals(cost) && (filterDate != null || asOf != null);
 		TransactionPage transactions = includeTransactions || !hasTransactions
-				? buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize)
+				? buildTransactions(cost, div, ym, asOf, filterDate, assessment, safePage, safeSize, refresh)
 				: null;
 
 		// Lịch nghỉ đọc cùng lúc với chart (WD_Office = 0, vd Chủ nhật – giống sheet MO_Asakai);
@@ -290,7 +291,8 @@ public class CostMonitoringDetailService {
 			LocalDate filterDate,
 			CostMonitoringAssessment a,
 			int page,
-			int size
+			int size,
+			boolean refresh
 	) {
 
 		if (CATEGORY_OT.equals(cost)) {
@@ -311,9 +313,9 @@ public class CostMonitoringDetailService {
 			return TransactionPage.empty(page, size);
 		}
 
-		TransactionPage result = loadTransactionPage(cost, div, from, to, page, size, CostTransactionFilter.NONE);
+		TransactionPage result = loadTransactionPage(cost, div, from, to, page, size, CostTransactionFilter.NONE, refresh);
 
-		// Actual (1 chữ số) − tổng trực tiếp (2 chữ số) = phân bổ F2 / HT2 / HT-G + điều chỉnh (chỉ khi cả kỳ)
+		// Actual (1 chữ số) − tổng bảng (2 chữ số): bình thường chỉ lệch làm tròn (chỉ khi cả kỳ)
 		Double totalK = result.totalAmountK();
 		Double allocationK = filterDate == null && a != null && a.act() != null && totalK != null
 				? CmText.r2(CmText.r1(a.act()) - totalK)
@@ -324,10 +326,11 @@ public class CostMonitoringDetailService {
 
 	/*
 	 * Lõi dùng chung cho /detail, /detail/transactions và export:
-	 * dòng xuất kho trực tiếp của bộ phận trong [from, to], thành tiền giảm dần, 1 trang.
+	 * dòng xuất kho của bộ phận trong [from, to] (T&SL gồm chi phí chung × tỷ lệ), thành tiền giảm dần, 1 trang.
 	 * cost: T&SL | RM (OT do caller xử lý); allocationK = null (caller tự gắn nếu có Actual).
 	 * 1 truy vấn findFilteredPage lấy cả trang + số dòng + tổng (filter rỗng = cả kỳ, thành tiền giảm dần).
 	 * Trước đây filter rỗng chạy 3 truy vấn nối tiếp (đếm, tổng, dòng), mỗi lần đọc lại cùng dữ liệu.
+	 * refresh: bỏ trang đầu đang nhớ trong repository, đọc lại từ DB.
 	 */
 	private TransactionPage loadTransactionPage(
 			String cost,
@@ -336,14 +339,17 @@ public class CostMonitoringDetailService {
 			LocalDate to,
 			int page,
 			int size,
-			CostTransactionFilter filter
+			CostTransactionFilter filter,
+			boolean refresh
 	) {
 
-		List<String> costCenters = CostMonitoringSnapshot.DIV_COST_CENTERS.get(div);
+		if (refresh) {
+			itemsRepository.evictFirstPage(cost, from, to, div, size);
+		}
 
 		long stepStart = System.nanoTime();
 		CostTopItemsRepository.FilteredPage result =
-				itemsRepository.findFilteredPage(cost, from, to, costCenters, filter, page * size, size);
+				itemsRepository.findFilteredPage(cost, from, to, div, filter, page * size, size);
 		logStep("findFilteredPage", stepStart);
 
 		return new TransactionPage(
@@ -376,7 +382,8 @@ public class CostMonitoringDetailService {
 			String to,
 			Integer page,
 			Integer size,
-			CostTransactionFilter filter
+			CostTransactionFilter filter,
+			boolean refresh
 	) {
 
 		TransactionScope scope = transactionScope(divCode, chartCode, from, to);
@@ -389,7 +396,7 @@ public class CostMonitoringDetailService {
 			return new TransactionPage(scope.from(), scope.to(), safePage, safeSize, 0, 0, null, null, List.of());
 		}
 
-		return loadTransactionPage(scope.cost(), scope.div(), scope.from(), scope.to(), safePage, safeSize, filter);
+		return loadTransactionPage(scope.cost(), scope.div(), scope.from(), scope.to(), safePage, safeSize, filter, refresh);
 	}
 
 	/*
@@ -410,20 +417,9 @@ public class CostMonitoringDetailService {
 			return new TransactionExport(scope, 0, null, filter);
 		}
 
-		List<String> costCenters = CostMonitoringSnapshot.DIV_COST_CENTERS.get(scope.div());
-
-		long rowCount;
-		Double totalK;
-
-		if (filter.hasConditions()) {
-			CostTopItemsRepository.FilteredSummary summary =
-					itemsRepository.summarizeFiltered(scope.cost(), scope.from(), scope.to(), costCenters, filter);
-			rowCount = summary.total();
-			totalK = summary.totalK();
-		} else {
-			rowCount = itemsRepository.countRows(scope.cost(), scope.from(), scope.to(), costCenters);
-			totalK = null;
-		}
+		CostTopItemsRepository.FilteredSummary summary =
+				itemsRepository.summarizeFiltered(scope.cost(), scope.from(), scope.to(), scope.div(), filter);
+		long rowCount = summary.total();
 
 		if (rowCount > MAX_EXPORT_ROWS) {
 			throw new IllegalArgumentException(String.format(Locale.ROOT,
@@ -431,11 +427,7 @@ public class CostMonitoringDetailService {
 					rowCount, MAX_EXPORT_ROWS));
 		}
 
-		if (!filter.hasConditions()) {
-			totalK = itemsRepository.findTotal(scope.cost(), scope.from(), scope.to(), costCenters);
-		}
-
-		return new TransactionExport(scope, rowCount, CmText.r2(totalK), filter);
+		return new TransactionExport(scope, rowCount, CmText.r2(summary.totalK()), filter);
 	}
 
 	// Bước 2 của export: đọc từng dòng (theo bộ lọc / thứ tự của bảng), tối đa MAX_EXPORT_ROWS; OT -> không có dòng
@@ -447,14 +439,12 @@ public class CostMonitoringDetailService {
 			return;
 		}
 
-		List<String> costCenters = CostMonitoringSnapshot.DIV_COST_CENTERS.get(scope.div());
-
 		if (export.filter().isEmpty()) {
 			itemsRepository.streamLines(
 					scope.cost(),
 					scope.from(),
 					scope.to(),
-					costCenters,
+					scope.div(),
 					MAX_EXPORT_ROWS,
 					line -> consumer.accept(toTransaction(line))
 			);
@@ -465,7 +455,7 @@ public class CostMonitoringDetailService {
 				scope.cost(),
 				scope.from(),
 				scope.to(),
-				costCenters,
+				scope.div(),
 				export.filter(),
 				MAX_EXPORT_ROWS,
 				line -> consumer.accept(toTransaction(line))
@@ -494,7 +484,7 @@ public class CostMonitoringDetailService {
 				column == null ? "" : column.trim());
 
 		if (facetColumn == null) {
-			throw new IllegalArgumentException("column must be one of date, category, costCenter, machine.");
+			throw new IllegalArgumentException("column must be one of date, code, name, category, costCenter, machine.");
 		}
 
 		int safeLimit = limit == null ? DEFAULT_FACET_LIMIT : limit;
@@ -516,7 +506,7 @@ public class CostMonitoringDetailService {
 				scope.cost(),
 				scope.from(),
 				scope.to(),
-				CostMonitoringSnapshot.DIV_COST_CENTERS.get(scope.div()),
+				scope.div(),
 				filter,
 				facetColumn,
 				facetQ,
@@ -545,7 +535,7 @@ public class CostMonitoringDetailService {
 	 * Tham số tìm / lọc / sắp xếp của /detail/transactions (+ export, facets) -> CostTransactionFilter.
 	 * q    : tách theo khoảng trắng, tối đa MAX_QUERY_TOKENS từ, AND.
 	 * sort : "field,dir" – field: date | qty | unitPrice | amountK; dir: asc | desc (mặc định desc).
-	 * dates: yyyy-MM-dd; category / costCenter / machine: "" = ô trống. Mỗi cột tối đa MAX_FILTER_VALUES giá trị.
+	 * dates: yyyy-MM-dd; code / name / category / costCenter / machine: "" = ô trống. Mỗi cột tối đa MAX_FILTER_VALUES giá trị.
 	 * Tham số nhiều giá trị: lặp lại tên (category=A&category=B) – controller đọc bằng getParameterValues
 	 * (không tách theo dấu phẩy vì tên vật tư / cost center có thể chứa dấu phẩy).
 	 */
@@ -553,6 +543,8 @@ public class CostMonitoringDetailService {
 			String q,
 			String sort,
 			List<String> dates,
+			List<String> codes,
+			List<String> names,
 			List<String> categories,
 			List<String> costCenters,
 			List<String> machines
@@ -603,6 +595,8 @@ public class CostMonitoringDetailService {
 		return new CostTransactionFilter(
 				tokens,
 				parsedDates,
+				limited(codes, "code"),
+				limited(names, "name"),
 				limited(categories, "category"),
 				limited(costCenters, "costCenter"),
 				limited(machines, "machine"),
@@ -695,7 +689,8 @@ public class CostMonitoringDetailService {
 				line.costCenter(),
 				line.costCenterName(),
 				line.machine(),
-				toReturns(line.returns())
+				toReturns(line.returns()),
+				line.share()
 		);
 	}
 

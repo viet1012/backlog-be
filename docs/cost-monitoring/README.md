@@ -108,6 +108,7 @@ Cột của bảng giao dịch:
 | `amount`, `amountK` | `Amount`, `Amount` / 1000 |
 | `costCenter`, `costCenterName` | `PLcostcenter`, `PLcostcentername` |
 | `machine` | `Machine` |
+| `share` | Tỷ lệ phân bổ của dòng chi phí chung ([mục 4](#4-công-thức)), không có cột nguồn |
 
 ### 3.2. API nào đọc bảng nào
 
@@ -335,13 +336,14 @@ Ví dụ rút gọn, số minh họa:
   ],
   "transactions": {
     "from": "2026-11-01", "to": "2026-11-16", "page": 0, "size": 50,
-    "totalElements": 1240, "totalPages": 25, "totalAmountK": 101.25, "allocationK": 17.15,
+    "totalElements": 1240, "totalPages": 25, "totalAmountK": 118.38, "allocationK": 0.02,
     "items": [
       {
         "date": "2026-11-10", "code": "ABC-001", "name": "END MILL", "category": "PR CT CT1",
         "qty": 10.0, "qtyUnit": "ST", "unitPrice": 125.5, "amount": 1255.0, "amountK": 1.255,
         "costCenter": "614100", "costCenterName": "Press ALL", "machine": "M-01",
-        "returns": { "issuedQty": 10.0, "returnedQty": 4.0, "issuedK": 1.255, "returnedK": 0.502, "netK": 0.753, "fullyReturned": false }
+        "returns": { "issuedQty": 10.0, "returnedQty": 4.0, "issuedK": 1.255, "returnedK": 0.502, "netK": 0.753, "fullyReturned": false },
+        "share": null
       }
     ]
   },
@@ -360,8 +362,10 @@ Ví dụ rút gọn, số minh họa:
 - Tháng đã kết thúc: `projectedEom` = Actual cả tháng.
 - Tổng `daily` đúng bằng `kpi.actMtd`. `daily` âm = trả kho / điều chỉnh nhiều hơn xuất.
 - `pace.days` có đủ mọi ngày trong tháng, kể cả ngày chưa tới.
-- `transactions` chỉ gồm cost center **trực tiếp** của bộ phận. `allocationK` = Actual − `totalAmountK`, là phần chi phí chung được phân bổ
-  cộng chênh lệch làm tròn; `null` khi lọc theo `date`.
+- `transactions`: cost center trực tiếp của bộ phận. `T&SL` có thêm dòng của cost center dùng chung (`F2`, `HT2`, `HT-G`): `share` = tỷ lệ bộ phận
+  chịu (0–1), `amount` / `amountK` / `returns` **đã nhân** tỷ lệ, `qty` / `unitPrice` giữ như nguồn. Dòng trực tiếp: `share` = `null`.
+- `allocationK` = Actual − `totalAmountK`. Bình thường chỉ là chênh lệch làm tròn (dưới 0,1); lớn hơn là bảng và Actual đang tính khác nhau
+  (xem [mục 11](#11-việc-cần-làm-khi-dữ-liệu-nguồn-đổi)). `null` khi lọc theo `date`.
 - OT không có dòng xuất kho nên `transactions` luôn rỗng.
 
 **`returns`**: khác `null` khi dòng xuất đã bị trả kho một phần hoặc toàn bộ (hoặc chính dòng đó là dòng trả). BE ghép mỗi dòng trả với dòng xuất
@@ -371,18 +375,21 @@ gần nhất trước đó có cùng mã và tên cost center, ưu tiên cùng m
 
 Trả cùng cấu trúc với `transactions` ở trên, nhưng không chạy SP nên nhẹ hơn. `allocationK` luôn `null`.
 
+Trang đầu không tìm / lọc / sắp xếp được BE nhớ lại (xem [mục 8](#8-cache-và-độ-trễ-số-liệu)); `refresh=true` = đọc lại DB.
+
 | Tham số | Ý nghĩa |
 |---|---|
 | `div`, `chart`, `from`, `to` | Bắt buộc. `from` ≤ `to`, **cùng một tháng** |
 | `page`, `size` | Như `/detail` |
 | `q` | Từ khóa, tối đa 10 từ / 200 ký tự. Dòng phải chứa **mọi** từ; tìm trong mã, tên, category, cost center, máy. Không phân biệt hoa thường và dấu |
 | `sort` | `date`, `qty`, `unitPrice` hoặc `amountK`, kèm `,asc` / `,desc` (mặc định `desc`). Bỏ trống = thành tiền giảm dần |
-| `date`, `category`, `costCenter`, `machine` | Lọc theo giá trị, lặp lại được: `category=A&category=B`. Tối đa 500 giá trị / cột |
+| `date`, `code`, `name`, `category`, `costCenter`, `machine` | Lọc theo giá trị, lặp lại được: `category=A&category=B`. Tối đa 500 giá trị / cột |
 
 - Nhiều giá trị trong 1 cột: thỏa **một** là được. Giữa các cột: phải thỏa **tất cả**.
 - Giá trị rỗng (`machine=`) = lọc ô trống.
 - `costCenter` so theo **tên** (`costCenterName`), không phải mã.
 - `totalElements`, `totalAmountK` tính theo bộ lọc.
+- 5.3, 5.4, 5.5 nhận cả `POST` (`application/x-www-form-urlencoded`, cùng tham số) khi bộ lọc quá dài cho URL. Vẫn chỉ đọc.
 
 ### 5.4. `GET /detail/transactions/facets`
 
@@ -390,9 +397,9 @@ Giá trị cho dropdown lọc kiểu Excel. Tham số như 5.3 (không có `page
 
 | Tham số | Ý nghĩa |
 |---|---|
-| `column` | Bắt buộc: `date`, `category`, `costCenter` hoặc `machine` |
+| `column` | Bắt buộc: `date`, `code`, `name`, `category`, `costCenter` hoặc `machine` |
 | `facetQ` | Tìm trong danh sách giá trị |
-| `limit` | 1..1000, mặc định 500 |
+| `limit` | 1..3000, mặc định 500 |
 
 ```json
 { "column": "costCenter", "from": "2026-11-01", "to": "2026-11-18", "total": 23, "truncated": false,
@@ -511,11 +518,12 @@ Hiện `auth.enforce=false`: thiếu quyền vẫn cho qua, chỉ ghi log `Auth 
 | Cache | Dùng cho | Thời gian | Xóa bằng |
 |---|---|---|---|
 | Snapshot (kết quả SP) | `/chart`, `/detail`, trợ lý AI | 180 giây | `refresh=true`, hoặc tự xóa khi nạp OT |
-| Tổng tiền giao dịch | Trợ lý AI và dòng tổng trong file export (bảng trên màn hình luôn đọc DB) | 5 phút; **6 giờ** với kỳ thuộc tháng trước | Hết hạn hoặc restart BE. `refresh=true` **không** xóa |
+| Trang đầu bảng giao dịch (không tìm / lọc / sắp xếp) | `/detail`, `/detail/transactions` | 5 phút; **6 giờ** với kỳ thuộc tháng trước | `refresh=true` (nút ↻ trên màn hình), hết hạn hoặc restart BE |
+| Tổng tiền giao dịch | Trợ lý AI | 5 phút; **6 giờ** với kỳ thuộc tháng trước | Hết hạn hoặc restart BE. `refresh=true` **không** xóa |
 
 - Cache nằm trong bộ nhớ của từng instance BE.
 - Nhiều người mở cùng tháng một lúc: SP chỉ chạy 1 lần, các request khác chờ và dùng chung kết quả.
-- Sửa dữ liệu tháng cũ trong DB: bảng giao dịch và `totalAmountK` đổi ngay; tổng trong file export và câu trả lời của trợ lý AI có thể trễ tới 6 giờ.
+- Sửa dữ liệu tháng cũ trong DB: file export và bảng khi có tìm / lọc / sắp xếp đổi ngay; trang đầu của bảng đổi sau khi bấm ↻ (hoặc tối đa 6 giờ); câu trả lời của trợ lý AI có thể trễ tới 6 giờ.
 
 ---
 
@@ -542,7 +550,7 @@ Chạy **đúng thứ tự** (function cần bảng OT có trước):
 | 2 | [07_cost_ot_daily.sql](../../sql/07_cost_ot_daily.sql) | `CostOtDaily` |
 | 3 | [02_fn_cost_actual_daily.sql](../../sql/02_fn_cost_actual_daily.sql) | `fn_CostActualDaily` |
 | 4 | [04_sp_cost_monitoring_chart.sql](../../sql/04_sp_cost_monitoring_chart.sql) | `sp_CostMonitoringChart` |
-| 5 | [05_cost_monitoring_indexes.sql](../../sql/05_cost_monitoring_indexes.sql) | Index tăng tốc. Đọc lưu ý đầu file trước khi chạy trên production |
+| 5 | [05_cost_monitoring_indexes.sql](../../sql/05_cost_monitoring_indexes.sql) | Index tăng tốc chart và bảng giao dịch. Chạy lại được: index cũ thiếu cột thì tạo lại. Đọc lưu ý đầu file trước khi chạy trên production |
 
 > `01_cost_master.sql` **xóa sạch rồi nạp lại** 2 bảng master. Dòng nào thêm tay trên DB mà chưa có trong file sẽ mất.
 
@@ -559,7 +567,7 @@ EXEC [KVH].dbo.sp_CostMonitoringChart @MonthStart = '2026-11-01', @SimuWeek = NU
 | Thay đổi | Cần làm |
 |---|---|
 | Thêm / đổi tên cost center, mã RM (sheet `MasterCost`) | Sửa `01_cost_master.sql`, chạy lại |
-| Đổi tỷ lệ phân bổ (`TTL!F2:J4`) | Trong CTE `R` của `02_fn_cost_actual_daily.sql`: sửa `ToD` của dòng cuối, thêm dòng mới theo ngày bắt đầu, chạy lại. Không sửa tỷ lệ của dòng cũ |
+| Đổi tỷ lệ phân bổ (`TTL!F2:J4`) | Trong CTE `R` của `02_fn_cost_actual_daily.sql`: sửa `ToD` của dòng cuối, thêm dòng mới theo ngày bắt đầu, chạy lại. Không sửa tỷ lệ của dòng cũ. Sửa **giống hệt** trong `ShareR` của `CostTopItemsRepository` (bảng giao dịch), không thì tổng bảng lệch Actual |
 | Đổi điều kiện lọc (Factory, GL, Movingtype) hoặc cách xếp bộ phận | Sửa **cả 2 nơi**: `02_fn_cost_actual_daily.sql` và `TSL_BASE` / `RM_BASE` trong `CostTopItemsRepository`. Sửa một nơi thì tổng giao dịch lệch Actual |
 | Đổi mã cost center của bộ phận | Như trên, thêm `CostMonitoringSnapshot.DIV_COST_CENTERS` |
 | Năm tài chính mới, đổi tên file OT | Cập nhật `cost-monitoring.ot.share-path` và script copy file (nếu chạy Docker) |
@@ -577,7 +585,7 @@ EXEC [KVH].dbo.sp_CostMonitoringChart @MonthStart = '2026-11-01', @SimuWeek = NU
 | T&SL đi ngang những ngày gần nhất | `CostTool` có thể chưa có dữ liệu ngày đó. T&SL luôn tính tới hôm qua, ngày thiếu dữ liệu coi như chi 0 |
 | Không có FC+Inven, trạng thái `NO_DATA` | `F2_Working_Date` thiếu Ratio; hoặc đang là ngày 1 của tháng ([mục 13](#13-giới-hạn-đã-biết)) |
 | T&SL thấp hơn Excel | Tìm tên cost center chưa có trong `CostCenterMaster` (câu SQL bên dưới) |
-| Số chưa đổi sau khi sửa DB | Gọi `/chart?refresh=true`; tổng trong file export / trợ lý AI xem [mục 8](#8-cache-và-độ-trễ-số-liệu) |
+| Số chưa đổi sau khi sửa DB | Gọi `/chart?refresh=true`; bảng giao dịch / trợ lý AI xem [mục 8](#8-cache-và-độ-trễ-số-liệu) |
 | Nạp từ share trả 503 | Đường dẫn sai, hoặc tài khoản / container chạy BE không đọc được file. Log: `share read failed (...)` |
 | API chậm | Log `Cost monitoring snapshot: ... spMs=` (thời gian SP) và `cost-monitoring detail: ... step=... durationMs=` (từng bước) |
 
